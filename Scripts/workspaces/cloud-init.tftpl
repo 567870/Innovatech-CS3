@@ -1,0 +1,16 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+packages:
+  - ansible
+  - ufw
+  - unattended-upgrades
+
+write_files:
+  - path: /opt/innovatech/workspace_baseline.yml
+    encoding: b64
+    permissions: '0640'
+    content: ${ansible_b64}
+
+runcmd:
+  - [ansible-playbook, /opt/innovatech/workspace_baseline.yml, -c, local, -i, "localhost,", -e, "linux_username=${linux_username} employee_role=${employee_role}"]

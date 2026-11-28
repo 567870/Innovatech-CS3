@@ -1,0 +1,155 @@
+---
+- name: Innovatech CS3 - Digital Workspace Security Baseline & Role Apps
+  hosts: localhost
+  connection: local
+  become: true
+
+  tasks:
+    # ==========================================================================
+    # REQ-NCA-P3-02: MANDATORY ENDPOINT SECURITY BASELINE (ALL ROLES)
+    # ==========================================================================
+    - name: Create dedicated non-root employee user
+      ansible.builtin.user:
+        name: "{{ linux_username }}"
+        shell: /bin/bash
+        create_home: true
+        state: present
+
+    - name: Harden SSH (disable root login and password authentication)
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/99-innovatech-hardening.conf
+        mode: '0600'
+        content: |
+          PermitRootLogin no
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          X11Forwarding no
+      notify: Restart SSH
+
+    - name: Enable automatic daily security updates (unattended-upgrades)
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        mode: '0644'
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+
+    - name: Configure UFW host firewall (default deny incoming, allow outgoing)
+      ansible.builtin.shell: |
+        ufw default deny incoming
+        ufw default allow outgoing
+        ufw --force enable
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+    # ==========================================================================
+    # REQ-NCA-P3-03: ROLE-BASED APPLICATION DEPLOYMENT (STRICT SEPARATION)
+    # ==========================================================================
+    - name: Install Developer tools (Git, Docker CLI, VS Code)
+      when: employee_role == "developers"
+      block:
+        - name: Install Git and Docker CLI
+          ansible.builtin.apt:
+            name:
+              - git
+              - docker.io
+              - curl
+              - jq
+            state: present
+            update_cache: true
+
+        - name: Add developer to docker group
+          ansible.builtin.user:
+            name: "{{ linux_username }}"
+            groups: docker
+            append: true
+
+        - name: Install VS Code CLI via Microsoft repo
+          ansible.builtin.shell: |
+            curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor -o /usr/share/keyrings/microsoft.gpg
+            echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/code stable main" > /etc/apt/sources.list.d/vscode.list
+            apt-get update && apt-get install -y code
+          args:
+            creates: /usr/bin/code
+
+    - name: Install Platform Admin tools (Terraform, kubectl, AWS CLI)
+      when: employee_role == "platform-admins"
+      block:
+        - name: Install base admin utilities
+          ansible.builtin.apt:
+            name:
+              - git
+              - unzip
+              - curl
+              - gnupg
+              - software-properties-common
+            state: present
+            update_cache: true
+
+        - name: Install Terraform
+          ansible.builtin.shell: |
+            curl -fsSL https://apt.releases.hashicorp.com/gpg | gpg --dearmor -o /usr/share/keyrings/hashicorp.gpg
+            echo "deb [signed-by=/usr/share/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" > /etc/apt/sources.list.d/hashicorp.list
+            apt-get update && apt-get install -y terraform
+          args:
+            creates: /usr/bin/terraform
+
+        - name: Install kubectl
+          ansible.builtin.shell: |
+            curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+            install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+            rm -f kubectl
+          args:
+            creates: /usr/local/bin/kubectl
+
+        - name: Install AWS CLI v2
+          ansible.builtin.shell: |
+            curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "/tmp/awscliv2.zip"
+            unzip -q /tmp/awscliv2.zip -d /tmp
+            /tmp/aws/install
+            rm -rf /tmp/aws /tmp/awscliv2.zip
+          args:
+            creates: /usr/local/bin/aws
+
+    - name: Install HR Staff tools (LibreOffice, Chromium - NO Dev/Admin tools)
+      when: employee_role == "hr-staff"
+      ansible.builtin.apt:
+        name:
+          - libreoffice
+          - chromium-browser
+        state: present
+        update_cache: true
+
+    - name: Install Customer Support tools (Chromium + Ticketing/CRM bookmark)
+      when: employee_role == "support"
+      block:
+        - name: Install Chromium browser
+          ansible.builtin.apt:
+            name:
+              - chromium-browser
+            state: present
+            update_cache: true
+
+        - name: Create Ticketing/CRM desktop shortcut
+          ansible.builtin.copy:
+            dest: "/home/{{ linux_username }}/ticketing-crm.url"
+            owner: "{{ linux_username }}"
+            group: "{{ linux_username }}"
+            mode: '0644'
+            content: |
+              [InternetShortcut]
+              URL=https://support.innovatech.internal
+
+    - name: Record workspace provisioning audit marker
+      ansible.builtin.copy:
+        dest: /var/log/innovatech-workspace-provisioned.json
+        mode: '0644'
+        content: |
+          {"employee": "{{ linux_username }}", "role": "{{ employee_role }}", "baseline": "hardened", "status": "ready"}
+
+  handlers:
+    - name: Restart SSH
+      ansible.builtin.service:
+        name: ssh
+        state: restarted

@@ -1,0 +1,13 @@
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!example.tfvars
+.env
+*.pem
+*.key
+audit.log
+__pycache__/
+local_employees.db
+local_iam_state.json
+local_workspaces_state.json

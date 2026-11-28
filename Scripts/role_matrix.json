@@ -1,0 +1,11 @@
+{
+  "base_group": "ino-all-employees",
+  "iam_path": "/innovatech/",
+  "gdpr_retention_days": 30,
+  "roles": {
+    "developers": ["ino-all-employees", "ino-developers"],
+    "platform-admins": ["ino-all-employees", "ino-platform-admins"],
+    "hr-staff": ["ino-all-employees", "ino-hr"],
+    "support": ["ino-all-employees", "ino-support"]
+  }
+}

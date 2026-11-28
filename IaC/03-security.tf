@@ -1,0 +1,402 @@
+# ==============================================================================
+# FILE: 03-security.tf
+# RESPONSIBILITY: Zero Trust Security Groups, SSM Roles & Employee RBAC Groups
+# REQUIREMENTS: REQ-NCA-P3-06, REQ-NCA-P3-07, REQ-NCA-P3-09, REQ-NCA-P3-10
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# PART A: STATEFUL SECURITY GROUPS (Reused CS2 names kept for in-place update)
+# ------------------------------------------------------------------------------
+
+resource "aws_security_group" "alb_sg" {
+  name        = "main-alb-sg"
+  description = "Allow inbound HTTP from internet"
+  vpc_id      = aws_vpc.main.id
+
+  ingress {
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name      = "sg-alb"
+    Component = "network"
+  }
+}
+
+resource "aws_security_group" "monitoring_sg" {
+  name        = "main-monitoring-sg"
+  description = "Allow internal and hybrid access to Observability Stack"
+  vpc_id      = aws_vpc.main.id
+
+  ingress {
+    description = "Grafana UI from internal VPC"
+    from_port   = 3000
+    to_port     = 3000
+    protocol    = "tcp"
+    cidr_blocks = [var.vpc_cidr]
+  }
+
+  ingress {
+    description = "Prometheus UI from internal VPC"
+    from_port   = 9090
+    to_port     = 9090
+    protocol    = "tcp"
+    cidr_blocks = [var.vpc_cidr]
+  }
+
+  ingress {
+    description = "Loki HTTP log ingestion from k3s and workspaces"
+    from_port   = 3100
+    to_port     = 3100
+    protocol    = "tcp"
+    cidr_blocks = [var.vpc_cidr]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name      = "monitoring_sg"
+    Component = "monitoring"
+  }
+}
+
+resource "aws_security_group" "runner_sg" {
+  name        = "main-runner-sg"
+  description = "Security group for GitHub self-hosted runner (Zero Inbound Ports)"
+  vpc_id      = aws_vpc.main.id
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name      = "runner_sg"
+    Component = "monitoring"
+  }
+}
+
+resource "aws_security_group" "k3s_nodes_sg" {
+  name        = "cs3-k3s-nodes-sg"
+  description = "Least-privilege SG for k3s control plane and worker nodes"
+  vpc_id      = aws_vpc.main.id
+
+  ingress {
+    description     = "HTTP Ingress NodePort strictly from ALB"
+    from_port       = 30080
+    to_port         = 30080
+    protocol        = "tcp"
+    security_groups = [aws_security_group.alb_sg.id]
+  }
+
+  ingress {
+    description = "k3s API (intra-cluster)"
+    from_port   = 6443
+    to_port     = 6443
+    protocol    = "tcp"
+    self        = true
+  }
+
+  ingress {
+    description = "Flannel VXLAN pod networking (intra-cluster)"
+    from_port   = 8472
+    to_port     = 8472
+    protocol    = "udp"
+    self        = true
+  }
+
+  ingress {
+    description = "Kubelet metrics (intra-cluster)"
+    from_port   = 10250
+    to_port     = 10250
+    protocol    = "tcp"
+    self        = true
+  }
+
+  ingress {
+    description     = "k3s API strictly from GitHub Runner"
+    from_port       = 6443
+    to_port         = 6443
+    protocol        = "tcp"
+    security_groups = [aws_security_group.runner_sg.id]
+  }
+
+  ingress {
+    description     = "Node Exporter scrape strictly from Monitoring Server"
+    from_port       = 9100
+    to_port         = 9100
+    protocol        = "tcp"
+    security_groups = [aws_security_group.monitoring_sg.id]
+  }
+
+  ingress {
+    description     = "HR Portal metrics scrape strictly from Monitoring Server"
+    from_port       = 30080
+    to_port         = 30080
+    protocol        = "tcp"
+    security_groups = [aws_security_group.monitoring_sg.id]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name      = "sg-k3s-nodes"
+    Component = "k3s"
+  }
+}
+
+resource "aws_security_group" "db_sg" {
+  name        = "main-db-sg"
+  description = "Allow MySQL traffic strictly from Web Tier"
+  vpc_id      = aws_vpc.main.id
+
+  ingress {
+    description     = "MySQL 3306 strictly from k3s cluster nodes"
+    from_port       = 3306
+    to_port         = 3306
+    protocol        = "tcp"
+    security_groups = [aws_security_group.k3s_nodes_sg.id]
+  }
+
+  tags = {
+    Name      = "db_sg"
+    Component = "database"
+  }
+}
+
+resource "aws_security_group" "workspaces_sg" {
+  name        = "cs3-workspaces-sg"
+  description = "Zero-inbound SG for automated employee Linux workspaces (SSM only)"
+  vpc_id      = aws_vpc.main.id
+
+  egress {
+    description = "Outbound HTTPS for SSM, web apps, and security updates"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    description = "Outbound HTTP for APT package mirrors"
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    description = "Internal VPC DNS resolution"
+    from_port   = 53
+    to_port     = 53
+    protocol    = "udp"
+    cidr_blocks = [var.vpc_cidr]
+  }
+
+  tags = {
+    Name      = "sg-workspaces"
+    Component = "workspace"
+  }
+}
+
+# ------------------------------------------------------------------------------
+# PART B: EC2 IAM ROLES & INSTANCE PROFILES (SSM ZERO-SSH)
+# ------------------------------------------------------------------------------
+
+resource "aws_iam_role" "monitoring_role" {
+  name = "monitoring-instance-role"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRole"
+      Effect    = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "monitoring_ssm" {
+  role       = aws_iam_role.monitoring_role.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_role_policy_attachment" "monitoring_ec2_readonly" {
+  role       = aws_iam_role.monitoring_role.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEC2ReadOnlyAccess"
+}
+
+resource "aws_iam_instance_profile" "monitoring_profile" {
+  name = "monitoring-instance-profile"
+  role = aws_iam_role.monitoring_role.name
+}
+
+resource "aws_iam_role" "runner_role" {
+  name = "github-runner-role"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRole"
+      Effect    = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "runner_ssm" {
+  role       = aws_iam_role.runner_role.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_role_policy_attachment" "runner_admin" {
+  role       = aws_iam_role.runner_role.name
+  policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
+}
+
+resource "aws_iam_instance_profile" "runner_profile" {
+  name = "github-runner-profile"
+  role = aws_iam_role.runner_role.name
+}
+
+resource "aws_iam_role" "k3s_role" {
+  name = "cs3-k3s-node-role"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRole"
+      Effect    = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "k3s_ssm" {
+  role       = aws_iam_role.k3s_role.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "k3s_profile" {
+  name = "cs3-k3s-node-profile"
+  role = aws_iam_role.k3s_role.name
+}
+
+resource "aws_iam_role" "workspace_role" {
+  name = "cs3-workspace-role"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRole"
+      Effect    = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "workspace_ssm" {
+  role       = aws_iam_role.workspace_role.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "workspace_profile" {
+  name = "cs3-workspace-profile"
+  role = aws_iam_role.workspace_role.name
+}
+
+# ------------------------------------------------------------------------------
+# PART C: EMPLOYEE RBAC IAM GROUPS (Rights attached strictly to groups)
+# ------------------------------------------------------------------------------
+
+resource "aws_iam_group" "all_employees" {
+  name = "ino-all-employees"
+  path = "/innovatech/"
+}
+
+resource "aws_iam_group" "developers" {
+  name = "ino-developers"
+  path = "/innovatech/"
+}
+
+resource "aws_iam_group" "platform_admins" {
+  name = "ino-platform-admins"
+  path = "/innovatech/"
+}
+
+resource "aws_iam_group" "hr" {
+  name = "ino-hr"
+  path = "/innovatech/"
+}
+
+resource "aws_iam_group" "support" {
+  name = "ino-support"
+  path = "/innovatech/"
+}
+
+resource "aws_iam_group_policy" "developers_readonly" {
+  name  = "ino-developers-readonly-policy"
+  group = aws_iam_group.developers.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "ec2:DescribeInstances",
+        "cloudwatch:GetMetricData",
+        "cloudwatch:ListMetrics",
+        "logs:DescribeLogGroups",
+        "logs:GetLogEvents"
+      ]
+      Resource = "*"
+    }]
+  })
+}
+
+resource "aws_iam_group_policy" "platform_admins_policy" {
+  name  = "ino-platform-admins-policy"
+  group = aws_iam_group.platform_admins.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "ec2:*",
+        "rds:*",
+        "route53:*",
+        "ssm:*",
+        "cloudwatch:*",
+        "iam:Get*",
+        "iam:List*"
+      ]
+      Resource = "*"
+    }]
+  })
+}
