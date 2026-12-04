@@ -6,7 +6,7 @@
 terraform {
   backend "s3" {
     bucket  = "tf-state-hamdan-2026-lab"
-    key     = "network/terraform.tfstate"
+    key     = "cs3/terraform.tfstate"
     region  = "eu-central-1"
     encrypt = true
   }

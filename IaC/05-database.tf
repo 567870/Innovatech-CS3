@@ -19,7 +19,6 @@ resource "aws_db_instance" "mysql_db" {
   engine_version         = "8.0"
   instance_class         = "db.t3.micro"
   allocated_storage      = 20
-  storage_type           = "gp3"
   storage_encrypted      = true
   db_name                = var.db_name
   username               = var.db_username
