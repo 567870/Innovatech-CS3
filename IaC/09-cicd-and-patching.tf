@@ -9,6 +9,7 @@ resource "aws_instance" "github_runner" {
   subnet_id              = aws_subnet.private_mgmt.id
   iam_instance_profile   = aws_iam_instance_profile.runner_profile.name
   vpc_security_group_ids = [aws_security_group.runner_sg.id]
+  user_data              = file("${path.module}/runner_setup.sh")
 
   tags = {
     Name       = "GitHub-Self-Hosted-Runner"
