@@ -87,3 +87,14 @@ output "internal_dns_endpoints" {
     k3s        = aws_route53_record.k3s_dns.fqdn
   }
 }
+output "workspace_subnet_id" {
+  value = aws_subnet.private_web_1a.id
+}
+
+output "workspace_sg_id" {
+  value = aws_security_group.workspaces_sg.id
+}
+
+output "workspace_instance_profile" {
+  value = aws_iam_instance_profile.workspace_profile.name
+}

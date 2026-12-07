@@ -166,6 +166,27 @@ class RDSMySQLDB:
             cursorclass=pymysql.cursors.DictCursor,
             autocommit=False,
         )
+        self._init_schema()
+
+    def _init_schema(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS employees (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    name VARCHAR(255) NOT NULL,
+                    email VARCHAR(255) NOT NULL UNIQUE,
+                    department VARCHAR(100) NOT NULL,
+                    role VARCHAR(50) NOT NULL,
+                    status VARCHAR(20) NOT NULL DEFAULT 'nieuw',
+                    workspace_id VARCHAR(100) NULL,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    offboarded_at DATETIME NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                """
+            )
+        self.conn.commit()
 
     def fetch_all_employees(self) -> List[Dict[str, Any]]:
         with self.conn.cursor() as cur:

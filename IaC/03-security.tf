@@ -184,7 +184,7 @@ resource "aws_security_group" "db_sg" {
     from_port       = 3306
     to_port         = 3306
     protocol        = "tcp"
-    security_groups = [aws_security_group.k3s_nodes_sg.id]
+    security_groups = [aws_security_group.k3s_nodes_sg.id, aws_security_group.runner_sg.id]
   }
 
   tags = {

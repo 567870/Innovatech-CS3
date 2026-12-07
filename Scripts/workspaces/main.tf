@@ -1,5 +1,13 @@
 terraform {
   required_version = ">= 1.6.0"
+
+  backend "s3" {
+    bucket               = "tf-state-hamdan-2026-lab"
+    key                  = "workspaces.tfstate"
+    workspace_key_prefix = "cs3-workspaces"
+    region               = "eu-central-1"
+    encrypt              = true
+  }
   required_providers {
     aws = {
       source  = "hashicorp/aws"
