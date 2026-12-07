@@ -1,0 +1,56 @@
+name: Innovatech CS3 - Private Runner CI/CD
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'IaC/**'
+      - 'Scripts/**'
+      - '.github/workflows/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-plan:
+    name: Private VPC Verify, Python Check & Terraform Plan
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Verify Runner IAM Role & Private VPC DNS
+        run: |
+          aws sts get-caller-identity
+          getent hosts k3s.innovatech.internal
+          getent hosts monitoring.innovatech.internal
+          getent ahosts db.innovatech.internal | head -n 1
+          docker --version
+
+      - name: Validate Lifecycle Scripts & Role Matrix
+        run: |
+          python3 -m py_compile Scripts/*.py
+          if [ -f Scripts/role_matrix.json ]; then
+            jq empty Scripts/role_matrix.json
+            echo "role_matrix.json is valid JSON"
+          fi
+
+      - name: Terraform Init & Validate
+        working-directory: IaC
+        run: |
+          terraform init -input=false -no-color
+          terraform validate -no-color
+
+      - name: Terraform Plan (Drift Detection)
+        working-directory: IaC
+        env:
+          TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+          TF_VAR_budget_alert_email: "m.hamdan-ab@student.fontys.nl"
+        run: |
+          if [ -z "$TF_VAR_db_password" ]; then
+            echo "::warning::DB_PASSWORD secret not set; skipping live terraform plan."
+            exit 0
+          fi
+          terraform plan -input=false -no-color
