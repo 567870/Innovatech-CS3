@@ -1,0 +1,100 @@
+# 1. Default Deny all ingress and egress inside hr-portal (Zero Trust baseline)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: hr-portal
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# 2. Frontend: accept HTTP 8080 from VPC/ALB/nodes; allow egress ONLY to CoreDNS and hr-api:5000
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend
+  namespace: hr-portal
+spec:
+  podSelector:
+    matchLabels:
+      app: hr-frontend
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.0.0.0/16
+        - ipBlock:
+            cidr: 10.42.0.0/16
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app: hr-api
+      ports:
+        - protocol: TCP
+          port: 5000
+---
+# 3. Backend API: accept 5000 ONLY from hr-frontend & Monitoring-Server (10.0.20.0/24);
+#    allow egress ONLY to CoreDNS and Air-Gapped RDS Subnets (10.0.30.0/24, 10.0.31.0/24) on 3306
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-api
+  namespace: hr-portal
+spec:
+  podSelector:
+    matchLabels:
+      app: hr-api
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: hr-frontend
+        - ipBlock:
+            cidr: 10.0.20.0/24
+      ports:
+        - protocol: TCP
+          port: 5000
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 10.0.30.0/24
+        - ipBlock:
+            cidr: 10.0.31.0/24
+      ports:
+        - protocol: TCP
+          port: 3306

@@ -1,0 +1,34 @@
+name: Innovatech CS3 - Build & Push HR Portal Images
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Portal/api/**"
+      - "Portal/frontend/**"
+      - ".github/workflows/build-portal-images.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    runs-on: [self-hosted, linux, x64, aws-private]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push hr-api (amd64)
+        run: |
+          docker build -t ghcr.io/567870/innovatech-hr-api:latest Portal/api
+          docker push ghcr.io/567870/innovatech-hr-api:latest
+
+      - name: Build and push hr-frontend (amd64)
+        run: |
+          docker build -t ghcr.io/567870/innovatech-hr-frontend:latest Portal/frontend
+          docker push ghcr.io/567870/innovatech-hr-frontend:latest
