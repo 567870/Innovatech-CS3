@@ -17,7 +17,7 @@ jobs:
 
       - name: Deploy Portal/k8s manifests to k3s-Server via AWS SSM
         run: |
-          set -euo pipefail
+          set -eu
 
           K3S_ID=$(aws ec2 describe-instances \
             --region eu-central-1 \
@@ -34,7 +34,7 @@ jobs:
           B64_K8S=$(tar czf - -C Portal k8s | base64 | tr -d '\n')
 
           cat << SCRIPT > /tmp/remote_deploy.sh
-          set -euo pipefail
+          set -eu
           rm -rf /tmp/cs3-portal && mkdir -p /tmp/cs3-portal
           echo "${B64_K8S}" | base64 -d | tar xzf - -C /tmp/cs3-portal
 
