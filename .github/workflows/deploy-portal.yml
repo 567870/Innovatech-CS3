@@ -1,0 +1,84 @@
+name: Innovatech CS3 - Deploy HR Portal to k3s
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Portal/k8s/**"
+      - ".github/workflows/deploy-portal.yml"
+  workflow_dispatch:
+
+jobs:
+  deploy-k3s:
+    runs-on: [self-hosted, linux, x64, aws-private]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy Portal/k8s manifests to k3s-Server via AWS SSM
+        run: |
+          set -euo pipefail
+
+          K3S_ID=$(aws ec2 describe-instances \
+            --region eu-central-1 \
+            --filters "Name=tag:Name,Values=k3s-Server" "Name=instance-state-name,Values=running" \
+            --query "Reservations[0].Instances[0].InstanceId" \
+            --output text)
+
+          if [ -z "$K3S_ID" ] || [ "$K3S_ID" = "None" ]; then
+            echo "ERROR: Running k3s-Server instance not found."
+            exit 1
+          fi
+          echo "Target k3s-Server: $K3S_ID"
+
+          B64_K8S=$(tar czf - -C Portal k8s | base64 | tr -d '\n')
+
+          cat << SCRIPT > /tmp/remote_deploy.sh
+          set -euo pipefail
+          rm -rf /tmp/cs3-portal && mkdir -p /tmp/cs3-portal
+          echo "${B64_K8S}" | base64 -d | tar xzf - -C /tmp/cs3-portal
+
+          python3 -c "import boto3" 2>/dev/null || (apt-get update -qq && apt-get install -y -qq python3-boto3 >/dev/null)
+
+          kubectl apply -f /tmp/cs3-portal/k8s/00-namespaces.yaml
+
+          DB_PASSWORD=\$(python3 -c "import boto3; print(boto3.client('ssm', region_name='eu-central-1').get_parameter(Name='/innovatech/cs3/db_password', WithDecryption=True)['Parameter']['Value'])")
+          kubectl create secret generic hr-db-secret -n hr-portal \
+            --from-literal=DB_PASSWORD="\${DB_PASSWORD}" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          unset DB_PASSWORD
+
+          kubectl apply -f /tmp/cs3-portal/k8s/
+          kubectl rollout restart deployment/hr-api -n hr-portal
+          kubectl rollout restart deployment/hr-frontend -n hr-portal
+          kubectl rollout status deployment/hr-api -n hr-portal --timeout=120s
+          kubectl rollout status deployment/hr-frontend -n hr-portal --timeout=120s
+
+          kubectl get pods,svc,hpa,networkpolicy -n hr-portal -o wide
+          echo "--- Local NodePort 30080 Health Check ---"
+          curl -sf http://127.0.0.1:30080/health && echo ""
+          SCRIPT
+
+          PARAMS=$(jq -n --rawfile script /tmp/remote_deploy.sh '{commands: [$script]}')
+
+          CMD_ID=$(aws ssm send-command \
+            --region eu-central-1 \
+            --instance-ids "$K3S_ID" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "$PARAMS" \
+            --query "Command.CommandId" \
+            --output text)
+
+          echo "SSM Command ID: $CMD_ID (waiting for rollout...)"
+          aws ssm wait command-executed --region eu-central-1 --command-id "$CMD_ID" --instance-id "$K3S_ID" || true
+
+          STATUS=$(aws ssm get-command-invocation --region eu-central-1 --command-id "$CMD_ID" --instance-id "$K3S_ID" --query "Status" --output text)
+          echo "=== Remote Output ==="
+          aws ssm get-command-invocation --region eu-central-1 --command-id "$CMD_ID" --instance-id "$K3S_ID" --query "StandardOutputContent" --output text
+          echo "=== Remote Stderr ==="
+          aws ssm get-command-invocation --region eu-central-1 --command-id "$CMD_ID" --instance-id "$K3S_ID" --query "StandardErrorContent" --output text
+
+          if [ "$STATUS" != "Success" ]; then
+            echo "Deployment failed with SSM status: $STATUS"
+            exit 1
+          fi

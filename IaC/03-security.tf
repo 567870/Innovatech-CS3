@@ -400,3 +400,16 @@ resource "aws_iam_group_policy" "platform_admins_policy" {
     }]
   })
 }
+resource "aws_iam_role_policy" "k3s_ssm_db_secret" {
+  name = "cs3-k3s-read-db-password"
+  role = aws_iam_role.k3s_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["ssm:GetParameter"]
+      Resource = "arn:aws:ssm:${var.aws_region}:*:parameter/innovatech/cs3/db_password"
+    }]
+  })
+}
