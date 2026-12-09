@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Innovatech Solutions — HR Self-Service Portal</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f4f6f9; color: #1e293b; }
+    header { background: #0f172a; color: #fff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
+    .badge { padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+    .ok { background: #16a34a; color: #fff; }
+    .err { background: #dc2626; color: #fff; }
+    main { max-width: 1050px; margin: 24px auto; padding: 0 16px; }
+    .card { background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    h2 { margin-top: 0; font-size: 18px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    input, select, button { padding: 8px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 14px; }
+    button { background: #2563eb; color: #fff; border: none; cursor: pointer; font-weight: 500; }
+    button:hover { background: #1d4ed8; }
+    button.danger { background: #dc2626; }
+    button.danger:hover { background: #b91c1c; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f8fafc; font-weight: 600; }
+    .status { font-weight: 600; text-transform: uppercase; font-size: 12px; }
+    #feedback { margin-top: 10px; font-size: 14px; font-weight: 500; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>Innovatech Solutions</strong> — HR Self-Service Portal (CS3)</div>
+    <span id="healthBadge" class="badge">Checking DB...</span>
+  </header>
+
+  <main>
+    <!-- Prototype IdP claim selector (production uses OIDC/JWT from Keycloak or IAM Identity Center) -->
+    <div class="card">
+      <h2>Active Portal Session (RBAC View — REQ-NCA-P3-10)</h2>
+      <div class="row">
+        <label>Role:
+          <select id="portalRole" onchange="onRoleChange()">
+            <option value="hr-admin">hr-admin (Full HR Management)</option>
+            <option value="employee">employee (View Own Profile Only)</option>
+          </select>
+        </label>
+        <input id="portalEmail" type="email" placeholder="employee@innovatech.nl" value="hr@innovatech.nl" />
+        <button onclick="loadEmployees()">Load Records</button>
+      </div>
+      <div id="feedback"></div>
+    </div>
+
+    <!-- Onboarding form (visible to hr-admin only; enforced server-side with HTTP 403) -->
+    <div id="onboardCard" class="card">
+      <h2>Onboard New Employee (Joiner → status: nieuw)</h2>
+      <form class="row" onsubmit="onboardEmployee(event)">
+        <input id="empName" placeholder="Full Name" required />
+        <input id="empEmail" type="email" placeholder="name@innovatech.nl" required />
+        <input id="empDept" placeholder="Department (e.g. Engineering)" required />
+        <select id="empRole">
+          <option value="developers">developers</option>
+          <option value="platform-admins">platform-admins</option>
+          <option value="hr-staff">hr-staff</option>
+          <option value="support">support</option>
+        </select>
+        <button type="submit">Create Joiner</button>
+      </form>
+    </div>
+
+    <!-- Employee directory / self-service profile -->
+    <div class="card">
+      <h2 id="tableTitle">Employee Directory (RDS MySQL — labdb)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Department</th>
+            <th>Role</th>
+            <th>Status</th>
+            <th>Workspace ID</th>
+            <th id="actionsHeader">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="empTableBody"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script>
+    const ROLES = ["developers", "platform-admins", "hr-staff", "support"];
+
+    function authHeaders() {
+      return {
+        "Content-Type": "application/json",
+        "X-Portal-Role": document.getElementById("portalRole").value,
+        "X-Portal-Email": document.getElementById("portalEmail").value.trim(),
+      };
+    }
+
+    function setMessage(text, isError = false) {
+      const el = document.getElementById("feedback");
+      el.textContent = text;
+      el.style.color = isError ? "#dc2626" : "#15803d";
+    }
+
+    function onRoleChange() {
+      const isAdmin = document.getElementById("portalRole").value === "hr-admin";
+      document.getElementById("onboardCard").classList.toggle("hidden", !isAdmin);
+      document.getElementById("actionsHeader").classList.toggle("hidden", !isAdmin);
+      document.getElementById("tableTitle").textContent = isAdmin
+        ? "Employee Directory (RDS MySQL — labdb)"
+        : "My Employee Profile (Read-Only)";
+      loadEmployees();
+    }
+
+    async function checkHealth() {
+      const badge = document.getElementById("healthBadge");
+      try {
+        const res = await fetch("/health");
+        const data = await res.json();
+        badge.textContent = res.ok ? "API + RDS: Connected" : "Degraded";
+        badge.className = "badge " + (res.ok ? "ok" : "err");
+      } catch {
+        badge.textContent = "API Unreachable";
+        badge.className = "badge err";
+      }
+    }
+
+    async function loadEmployees() {
+      const isAdmin = document.getElementById("portalRole").value === "hr-admin";
+      const tbody = document.getElementById("empTableBody");
+      tbody.innerHTML = "";
+
+      const res = await fetch("/api/employees", { headers: authHeaders() });
+      const data = await res.json();
+      if (!res.ok) {
+        setMessage(data.error || "Failed to load employees", true);
+        return;
+      }
+
+      if (data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8">No employee records found for this view.</td></tr>`;
+        return;
+      }
+
+      for (const emp of data) {
+        const roleSelect = ROLES.map(
+          (r) => `<option value="${r}" ${r === emp.role ? "selected" : ""}>${r}</option>`
+        ).join("");
+
+        const actionsCell = isAdmin
+          ? `<td>
+               <select id="role-${emp.id}">${roleSelect}</select>
+               <button onclick="updateRole(${emp.id}, '${emp.department.replace(/'/g, "\\'")}')">Move</button>
+               <button class="danger" onclick="offboard(${emp.id})">Offboard</button>
+             </td>`
+          : "";
+
+        tbody.innerHTML += `
+          <tr>
+            <td>${emp.id}</td>
+            <td>${emp.name}</td>
+            <td>${emp.email}</td>
+            <td>${emp.department}</td>
+            <td>${emp.role}</td>
+            <td class="status">${emp.status}</td>
+            <td>${emp.workspace_id || "—"}</td>
+            ${actionsCell}
+          </tr>`;
+      }
+    }
+
+    async function onboardEmployee(event) {
+      event.preventDefault();
+      const payload = {
+        name: document.getElementById("empName").value,
+        email: document.getElementById("empEmail").value,
+        department: document.getElementById("empDept").value,
+        role: document.getElementById("empRole").value,
+      };
+      const res = await fetch("/api/employees", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) return setMessage(data.error || "Onboard failed", true);
+      setMessage(`Joiner created: ${data.email} (status: ${data.status})`);
+      event.target.reset();
+      loadEmployees();
+    }
+
+    async function updateRole(id, department) {
+      const role = document.getElementById(`role-${id}`).value;
+      const res = await fetch(`/api/employees/${id}`, {
+        method: "PUT",
+        headers: authHeaders(),
+        body: JSON.stringify({ role, department }),
+      });
+      const data = await res.json();
+      if (!res.ok) return setMessage(data.error || "Role update failed", true);
+      setMessage(`Mover updated: Employee #${id} role -> ${data.role}`);
+      loadEmployees();
+    }
+
+    async function offboard(id) {
+      const res = await fetch(`/api/employees/${id}/offboard`, {
+        method: "POST",
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) return setMessage(data.error || "Offboard failed", true);
+      setMessage(`Offboard requested: ${data.email} (status: ${data.status})`);
+      loadEmployees();
+    }
+
+    checkHealth();
+    loadEmployees();
+  </script>
+</body>
+</html>
