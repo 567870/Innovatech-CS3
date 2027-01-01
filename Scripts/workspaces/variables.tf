@@ -14,12 +14,12 @@ variable "employee_email" {
 }
 
 variable "employee_role" {
-  description = "RBAC role: developers | platform-admins | hr-staff | support"
+  description = "RBAC role: software-engineer | platform-engineer | hr-specialist | customer-support | finance-ops | security-analyst"
   type        = string
 
   validation {
-    condition     = contains(["developers", "platform-admins", "hr-staff", "support"], var.employee_role)
-    error_message = "employee_role must be one of: developers, platform-admins, hr-staff, support."
+    condition     = contains(["software-engineer", "platform-engineer", "hr-specialist", "customer-support", "finance-ops", "security-analyst"], var.employee_role)
+    error_message = "employee_role must be one of the 6 company roles."
   }
 }
 
