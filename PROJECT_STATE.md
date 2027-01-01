@@ -1,6 +1,6 @@
 # Innovatech CS3 — Project State & Handoff
 
-**Last Updated:** 2027-01-01 (Phase 4 Step 4A — `DEL-14` Stress & Recovery + `DEL-15` Security Proofs Verified Live)
+**Last Updated:** 2027-01-01 (Phase 4 Step 4B — `DEL-16`–`DEL-19` Complete; Only `DEL-20` Remaining)
 **AWS Region:** `eu-central-1` (Frankfurt)
 **Local Environment:** macOS (`zsh`) at `~/Projects/Innovatech-CS3`
 **Academic Track:** Fontys HBO-ICT MA-NCA — Associate Degree (AD) | **Flavor A:** Infrastructure Performance Engineer
@@ -17,7 +17,8 @@
 | **Phase 3 (Day 8)** | API Documentation | `DEL-12` | **Documented in Repo** (`Deliverables/DEL-12-API-Documentation.md`) |
 | **Phase 3 (Day 9)** | Flavor A: Automated Performance & Load Testing Suite (`k6`) + CI/CD + Baseline Telemetry | `DEL-13` | **Live Verified (`baseline.js`)** (`p(95)=22.07ms`, `0.00%` errors, `107.7 req/s`, HPA `2→5` pods) |
 | **Phase 4 (Week 4)** | Stress Tests, Design for Failure, Security Proofs (`DEL-14`, `DEL-15`) | `DEL-14` – `DEL-15` | **Drafted & Live Verified** (`DEL-14-Test-Plan-and-Results.md`, `DEL-15-Security-Implementation-Report.md`) |
-| **Phase 4 (Week 4)** | Monitoring Dashboards, Cost Report, Runbooks, Flavor A Advisory, Reflection & Presentation | `DEL-16` – `DEL-20` | **Not Started** (Next Up) |
+| **Phase 4 (Week 4)** | Monitoring Dashboards, Cost Report, Runbooks, Flavor A Advisory | `DEL-16` – `DEL-19` | **Complete** (`DEL-16`–`DEL-19` in `Deliverables/`, `Monitoring/innovatech-cs3-dashboard.json`, live Prometheus rules) |
+| **Phase 4 (Week 4)** | Individual Reflection (AD), Git Export & Final Presentation | `DEL-20` | **Not Started** (Final Step) |
 
 ---
 
@@ -80,4 +81,4 @@ Everything permanent lives outside Terraform destroy scope:
 
 1. **Step 2 (Completed locally — apply on next rebuild/deploy):** Added 30-day GDPR retention (`limits_config.retention_period: 720h` + `compactor`) to Loki in `IaC/monitoring_setup.sh`, separated internal `hr-api` `/metrics` onto Nginx `:8081` / NodePort `30081` (`monitoring_sg` only), and added Prometheus scrape job `hr-api`.
 2. **Step 3 (Live Verified — Phase 3 Complete):** `DEL-12-API-Documentation.md`, `Loadtests/` (`baseline.js`, `stress.js`), and `.github/workflows/loadtest-k6.yml` deployed & verified live (`k6` 50-VU baseline passed: `100%` checks, `p(95)=22.07ms`, `0.00%` errors, `107.71 req/s`, `hr-api` Prometheus target `up`, HPA scaled `2 → 5` pods).
-3. **Step 4B (Next Up — `DEL-16` – `DEL-20`):** Export Grafana Dashboards & Alerting (`DEL-16`), export AWS Cost Explorer data for Cost & Licensing Report (`DEL-17`), write Operational Runbooks (`DEL-18`), write Flavor A Performance Advisory (`DEL-19` using `stress.js` `p(95)=1.47s` & HPA `6/6` bottleneck data), and complete AD Individual Reflection + Presentation (`DEL-20`).
+3. **Step 4C (Final Step — `DEL-20`):** Complete AD Individual Reflection (`LO6`: SMART long-term goals, Intervision feedback log, iteration progression), audit Git repository for secret-free export, and prepare final defense presentation.

@@ -112,6 +112,20 @@ groups:
           severity: warning
         annotations:
           summary: "Node CPU exceeded 80%"
+      - alert: HighAPILatencyP95
+        expr: histogram_quantile(0.95, sum(rate(hr_api_request_duration_seconds_bucket[2m])) by (le)) > 0.5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HR Portal API p95 latency exceeded 500ms SLA"
+      - alert: HighAPIErrorRate
+        expr: (sum(rate(hr_api_requests_total{status=~"5.."}[2m])) / clamp_min(sum(rate(hr_api_requests_total[2m])), 1)) > 0.01
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HR Portal API 5xx error rate exceeded 1%"
 EOF
 
 cat << 'EOF' > /etc/prometheus/prometheus.yml

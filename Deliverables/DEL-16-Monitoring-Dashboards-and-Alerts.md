@@ -1,0 +1,35 @@
+# DEL-16 — Monitoring Dashboard Configuration & Alerts
+
+**Project:** Innovatech-CS3 (`CS3-MA-NCA`)  
+**Stack:** Prometheus `v2.50.1`, Node Exporter `v1.7.0`, Grafana Loki `v2.9.4`, Grafana  
+**Host:** `Monitoring-Server` (`10.0.20.235`, `monitoring.innovatech.internal`, `t3.micro` + 1 GB swap)  
+
+---
+
+## 1. Architecture & Data Collection
+
+1. **Infrastructure Telemetry:** Prometheus scrapes `localhost:9090`, `localhost:9100` (`monitoring-node`), and auto-discovers all running EC2 instances tagged `Component=k3s` via `ec2_sd_configs` (`k3s-nodes:9100`).
+2. **Application Telemetry (`hr-api`):** Flask exposes `/metrics` (`hr_api_requests_total`, `hr_api_request_duration_seconds`). Nginx proxies `/metrics` **only** on internal port `:8081` (`NodePort 30081`), restricted by `k3s_nodes_sg` to `monitoring_sg`.
+3. **Centralized Logging:** Promtail DaemonSet (`Portal/k8s/06-promtail.yaml`) ships pod logs to Loki `:3100` with `720h` (30-day) GDPR retention and `compactor` enabled (`IaC/monitoring_setup.sh`).
+4. **Access Control:** `monitoring_sg` permits ports `3000`, `3100`, `9090` strictly from `10.0.0.0/16`. Engineers access Grafana via AWS SSM port forwarding (`localhost:3000`).
+
+---
+
+## 2. Alerting Rules (`/etc/prometheus/alert_rules.yml`)
+
+| Alert Name | PromQL Expression | For | Severity | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| `K3sNodeDown` | `up{job="k3s-nodes"} == 0` | `30s` | `critical` | Detects `k3s` node failure immediately |
+| `HighNodeCPU` | `100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[2m])) * 100) > 80` | `2m` | `warning` | Warns before compute saturation |
+| `HighAPILatencyP95` | `histogram_quantile(0.95, sum(rate(hr_api_request_duration_seconds_bucket[2m])) by (le)) > 0.5` | `1m` | `warning` | Flags breach of `500ms` p95 SLA |
+| `HighAPIErrorRate` | `(sum(rate(hr_api_requests_total{status=~"5.."}[2m])) / clamp_min(sum(rate(hr_api_requests_total[2m])), 1)) > 0.01` | `1m` | `critical` | Flags `>1%` server-side `5xx` errors |
+
+---
+
+## 3. Grafana Dashboard Configuration
+
+The exportable Grafana dashboard JSON is committed at `Monitoring/innovatech-cs3-dashboard.json` (`uid: innovatech-cs3-overview`), containing 4 core panels:
+1. **HR API Request Rate (req/s)** by HTTP status (`Prometheus`)
+2. **HR API Latency p95 (seconds)** (`Prometheus`)
+3. **k3s Nodes CPU Utilization (%)** (`Prometheus`)
+4. **HR Portal Audit & Error Logs** (`Loki`, `{namespace="hr-portal", app="hr-api"} | json`)
