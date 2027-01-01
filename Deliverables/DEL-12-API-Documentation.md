@@ -201,8 +201,26 @@ Transitions an employee's `status` to `'vertrekt'` for downstream revocation by 
       "status": "vertrekt"
     }
     ```
-  - `403 Forbidden` (`Forbidden: hr-admin or admin role required`)
+  - `403 Forbidden` (`Forbidden: hr-admin role required`)
   - `404 Not Found` (`Employee not found`)
+
+---
+
+### 3.7 Trigger Lifecycle Sync — `POST /api/lifecycle/run`
+Executes `Scripts/lifecycle.py --mode aws` in either `dry_run` preview mode or live IAM/RDS reconciliation mode. Live mode strictly requires password re-confirmation.
+
+- **Headers:** `Authorization: Bearer <hr-admin-token>`, `Content-Type: application/json`
+- **Request Body:**
+  ```json
+  {
+    "dry_run": true,
+    "password": ""
+  }
+  ```
+- **Responses:**
+  - `200 OK` — Returns `{ "dry_run": true|false, "actions": [ ...UTC JSON audit objects... ] }`
+  - `401 Unauthorized` — Missing/invalid Bearer token
+  - `403 Forbidden` — Non-admin user or invalid password confirmation on live run (`dry_run: false`)
 
 ---
 

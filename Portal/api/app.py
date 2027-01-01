@@ -5,6 +5,8 @@ import hmac
 import json
 import os
 import secrets
+import subprocess
+import sys
 import time
 
 from flask import Flask, Response, g, jsonify, request
@@ -321,6 +323,61 @@ def offboard_employee(emp_id: int):
         return jsonify({"id": emp_id, "email": existing["email"], "status": "vertrekt"}), 200
     finally:
         conn.close()
+
+
+@app.route("/api/lifecycle/run", methods=["POST"])
+def run_lifecycle_sync():
+    """Execute Scripts/lifecycle.py in dry-run or live AWS mode (requires password re-entry for live)."""
+    denied = require_hr_admin()
+    if denied:
+        return denied
+
+    data = request.get_json(silent=True) or {}
+    dry_run = bool(data.get("dry_run", True))
+
+    if not dry_run:
+        password = str(data.get("password", ""))
+        expected = os.environ.get("PORTAL_ADMIN_PASSWORD") or os.environ.get("DB_PASSWORD", "")
+        if not password or not expected or not hmac.compare_digest(password, expected):
+            log_audit("LIFECYCLE_LIVE_DENIED", g.identity["email"], {"reason": "invalid_reauth_password"})
+            return jsonify({"error": "Forbidden: valid password confirmation required for live run"}), 403
+
+    script_path = os.path.join(os.path.dirname(__file__), "Scripts", "lifecycle.py")
+    if not os.path.exists(script_path):
+        script_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "Scripts", "lifecycle.py"))
+
+    cmd = [
+        sys.executable,
+        script_path,
+        "--mode",
+        "aws",
+        "--actor",
+        g.identity["email"],
+        "--audit-log",
+        "/tmp/portal-lifecycle-audit.log",
+    ]
+    if dry_run:
+        cmd.append("--dry-run")
+
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    actions = []
+    for line in proc.stdout.splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                actions.append(json.loads(line))
+            except json.JSONDecodeError:
+                pass
+
+    if proc.returncode != 0:
+        return jsonify({
+            "error": "Lifecycle sync failed",
+            "stderr": proc.stderr[-500:],
+            "actions": actions,
+        }), 500
+
+    log_audit("LIFECYCLE_SYNC_DRY_RUN" if dry_run else "LIFECYCLE_SYNC_LIVE", "SYSTEM", {"actions_count": len(actions)})
+    return jsonify({"dry_run": dry_run, "actions": actions}), 200
 
 
 # Auto-initialize schema on startup when DB_PASSWORD is available

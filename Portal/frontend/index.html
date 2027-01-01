@@ -71,7 +71,14 @@
     .pill.vertrekt { background: var(--warn-bg); color: var(--warn-text); }
     .pill.uit_dienst { background: var(--gray-bg); color: var(--gray-text); }
     .actions-cell { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
-    .dept-input { width: 140px; padding: 6px 8px; font-size: 12px; }
+    .dept-input { width: 145px; padding: 6px 8px; font-size: 12px; background: #f8fafc; color: #334155; }
+    .sync-bar { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .btn-dryrun { padding: 13px 26px; font-size: 15px; border-radius: 8px; background: var(--primary); }
+    .btn-live-sm { padding: 7px 12px; font-size: 12px; border-radius: 6px; background: #fff; color: var(--danger); border: 1px solid var(--danger); }
+    .btn-live-sm:hover { background: var(--danger); color: #fff; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); display: flex; align-items: center; justify-content: center; z-index: 50; }
+    .modal { background: #fff; border-radius: 10px; padding: 22px; width: 100%; max-width: 380px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+    .sync-results { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
     #feedback, #loginError { margin-top: 10px; font-size: 13px; font-weight: 600; min-height: 18px; }
     #loginError { color: var(--danger); }
     .hidden { display: none; }
@@ -139,10 +146,6 @@
             <input id="empEmail" type="email" placeholder="daan.bakker@innovatech.nl" oninput="emailManuallyEdited = true" required />
           </div>
           <div class="field">
-            <label for="empDept">Department</label>
-            <input id="empDept" placeholder="Engineering" value="Engineering" required />
-          </div>
-          <div class="field">
             <label for="empRole">Role</label>
             <select id="empRole" onchange="syncDepartmentFromRole()">
               <option value="software-engineer">Software Engineer</option>
@@ -153,11 +156,30 @@
               <option value="security-analyst">Security &amp; Compliance Analyst</option>
             </select>
           </div>
+          <div class="field">
+            <label for="empDept">Department (Auto)</label>
+            <input id="empDept" value="Engineering" readonly style="background:#f8fafc;color:#334155;" required />
+          </div>
           <div class="field" style="flex:0; min-width:auto; align-self:flex-end;">
             <button type="submit">Add Employee</button>
           </div>
         </form>
         <div id="feedback"></div>
+      </div>
+
+      <!-- Lifecycle Sync Card (hr-admin only) -->
+      <div id="syncCard" class="card hidden">
+        <div class="sync-bar">
+          <div>
+            <h2>Identity &amp; Access Sync</h2>
+            <span style="font-size:12px;color:#64748b;">Preview planned AWS IAM changes safely with Dry Run before applying live.</span>
+          </div>
+          <div class="row">
+            <button class="btn-dryrun" onclick="runLifecycle(true)">Dry Run</button>
+            <button class="btn-live-sm" onclick="openLiveConfirm()">Run Live</button>
+          </div>
+        </div>
+        <div id="syncResults" class="sync-results hidden"></div>
       </div>
 
       <div class="card">
@@ -201,6 +223,20 @@
             <tbody id="empTableBody"></tbody>
           </table>
         </div>
+      </div>
+    </div>
+    <!-- Password Re-entry Modal for Live Sync -->
+    <div id="liveModal" class="modal-backdrop hidden">
+      <div class="modal">
+        <h2 style="margin-bottom:8px;">Confirm Live Sync</h2>
+        <p style="font-size:13px;color:#475569;margin:0 0 12px;">Re-enter your password to apply real AWS IAM changes.</p>
+        <form class="stack" onsubmit="submitLiveSync(event)">
+          <input id="livePassword" type="password" placeholder="Enter your password" required />
+          <div class="row" style="justify-content:flex-end;">
+            <button type="button" class="secondary" onclick="closeLiveConfirm()">Cancel</button>
+            <button type="submit" class="danger">Confirm &amp; Run</button>
+          </div>
+        </form>
       </div>
     </div>
   </main>
@@ -326,6 +362,7 @@
       const isAdmin = session.role === "hr-admin";
       chip.textContent = `${session.email} (${session.role})`;
       document.getElementById("onboardCard").classList.toggle("hidden", !isAdmin);
+      document.getElementById("syncCard").classList.toggle("hidden", !isAdmin);
       document.getElementById("actionsHeader").classList.toggle("hidden", !isAdmin);
       document.getElementById("tableTitle").textContent = isAdmin ? "Employee Directory" : "My Profile";
       loadEmployees();
@@ -381,13 +418,13 @@
         const roleLabel = ROLE_META[emp.role] ? ROLE_META[emp.role].label : emp.role;
 
         const deptCell = isAdmin
-          ? `<input class="dept-input" id="dept-${emp.id}" value="${escapeHtml(emp.department)}" />`
+          ? `<input class="dept-input" id="dept-${emp.id}" value="${escapeHtml(emp.department)}" readonly />`
           : escapeHtml(emp.department);
 
         const actionsCell = isAdmin
           ? `<td>
                <div class="actions-cell">
-                 <select id="role-${emp.id}">${roleOptions}</select>
+                 <select id="role-${emp.id}" onchange="onRowRoleChange(${emp.id})">${roleOptions}</select>
                  <button onclick="updateEmployee(${emp.id})">Save</button>
                  <button class="danger" onclick="offboard(${emp.id}, '${escapeHtml(emp.email)}')">Offboard</button>
                </div>
@@ -476,6 +513,70 @@
       if (!res.ok) return setMessage(data.error || "Offboard failed", true);
       setMessage(`Offboarding initiated for ${data.email}`);
       loadEmployees();
+    }
+
+    function onRowRoleChange(id) {
+      const role = document.getElementById(`role-${id}`).value;
+      const deptEl = document.getElementById(`dept-${id}`);
+      if (ROLE_META[role] && deptEl) {
+        deptEl.value = ROLE_META[role].dept;
+      }
+    }
+
+    function openLiveConfirm() {
+      document.getElementById("livePassword").value = "";
+      document.getElementById("liveModal").classList.remove("hidden");
+      document.getElementById("livePassword").focus();
+    }
+
+    function closeLiveConfirm() {
+      document.getElementById("liveModal").classList.add("hidden");
+    }
+
+    async function submitLiveSync(event) {
+      event.preventDefault();
+      const password = document.getElementById("livePassword").value;
+      closeLiveConfirm();
+      await runLifecycle(false, password);
+    }
+
+    async function runLifecycle(dryRun, password = "") {
+      const box = document.getElementById("syncResults");
+      box.classList.remove("hidden");
+      box.innerHTML = `<span style="font-size:13px;color:#64748b;">Running ${dryRun ? "Dry Run" : "Live Sync"}...</span>`;
+
+      const res = await fetch("/api/lifecycle/run", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ dry_run: dryRun, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        box.innerHTML = `<span style="font-size:13px;color:#dc2626;font-weight:600;">${escapeHtml(data.error || "Sync failed")}</span>`;
+        return;
+      }
+
+      const rows = (data.actions || []).map((a) => `
+        <tr>
+          <td><code>${escapeHtml(a.action)}</code></td>
+          <td>${escapeHtml(a.target_employee)}</td>
+          <td><code>${escapeHtml(JSON.stringify(a.details || {}))}</code></td>
+        </tr>`).join("");
+
+      box.innerHTML = `
+        <div style="font-size:13px;font-weight:700;margin-bottom:8px;color:${dryRun ? "#1d4ed8" : "#15803d"};">
+          ${dryRun ? "Dry Run Preview (No AWS Changes Made)" : "Live Sync Completed"}
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Action</th><th>Employee</th><th>Details</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>`;
+
+      if (!dryRun) {
+        loadEmployees();
+      }
     }
 
     checkHealth();

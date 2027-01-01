@@ -444,3 +444,33 @@ resource "aws_iam_role_policy" "k3s_ssm_db_secret" {
     }]
   })
 }
+
+resource "aws_iam_role_policy" "k3s_lifecycle_iam" {
+  name = "cs3-k3s-lifecycle-iam"
+  role = aws_iam_role.k3s_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "iam:GetUser",
+          "iam:CreateUser",
+          "iam:DeleteUser",
+          "iam:TagUser",
+          "iam:ListGroupsForUser",
+          "iam:AddUserToGroup",
+          "iam:RemoveUserFromGroup",
+          "iam:ListAccessKeys",
+          "iam:UpdateAccessKey",
+          "iam:DeleteAccessKey"
+        ]
+        Resource = [
+          "arn:aws:iam::*:user/innovatech/*",
+          "arn:aws:iam::*:group/innovatech/*"
+        ]
+      }
+    ]
+  })
+}

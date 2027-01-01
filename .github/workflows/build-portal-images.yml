@@ -25,7 +25,7 @@ jobs:
 
       - name: Build and push hr-api (amd64)
         run: |
-          docker build -t ghcr.io/567870/innovatech-hr-api:latest Portal/api
+          docker build -f Portal/api/Dockerfile -t ghcr.io/567870/innovatech-hr-api:latest .
           docker push ghcr.io/567870/innovatech-hr-api:latest
 
       - name: Build and push hr-frontend (amd64)
