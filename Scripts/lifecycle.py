@@ -399,6 +399,12 @@ class TerraformWorkspaceManager:
         self.subnet_id = os.environ["WORKSPACE_SUBNET_ID"]
         self.sg_id = os.environ["WORKSPACE_SG_ID"]
         self.instance_profile = os.environ["WORKSPACE_INSTANCE_PROFILE"]
+        self._initialized = False
+
+    def _ensure_init(self) -> None:
+        if not self._initialized:
+            self._run_tf(["init", "-input=false", "-no-color"])
+            self._initialized = True
 
     def _run_tf(self, args: List[str]) -> str:
         result = subprocess.run(
@@ -421,12 +427,14 @@ class TerraformWorkspaceManager:
         ]
 
     def provision(self, name: str, email: str, role: str) -> str:
+        self._ensure_init()
         slug = email_to_workspace_slug(email)
         self._run_tf(["workspace", "select", "-or-create", slug])
         self._run_tf(["apply", "-auto-approve", "-input=false", *self._var_args(name, email, role)])
         return self._run_tf(["output", "-raw", "workspace_instance_id"])
 
     def destroy(self, name: str, email: str, role: str) -> None:
+        self._ensure_init()
         slug = email_to_workspace_slug(email)
         self._run_tf(["workspace", "select", "-or-create", slug])
         self._run_tf(["destroy", "-auto-approve", "-input=false", *self._var_args(name, email, role)])
