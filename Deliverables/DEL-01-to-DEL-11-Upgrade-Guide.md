@@ -1,6 +1,6 @@
-# Copy-Paste Upgrade Guide for `DEL-01` – `DEL-11` (Story Coherence, Terminology & Diagrams)
+# Copy-Paste Upgrade & Screenshot Guide (`DEL-01` – `DEL-19`)
 
-**Purpose:** Use this guide to update your existing `DEL-01` – `DEL-11` Google Docs / Word files **without losing your existing screenshots or formatting**. It directly resolves the MS3 teacher feedback:
+**Purpose:** Use this guide to update your existing `DEL-01` – `DEL-11` Google Docs / Word files **without losing your existing screenshots or formatting**, and to capture every required live **AWS / `k3s` / Grafana / GitHub Actions screenshot** across **`DEL-01` – `DEL-19`** *before* running `terraform destroy`. It directly resolves the MS3 teacher feedback:
 1. **Single Source of Truth:** Consistent resource names (`k3s-Server`, `k3s-Agent-1a`, `k3s-Agent-1b`, `Monitoring-Server`, `GitHub-Self-Hosted-Runner`, `main-alb`, `main-mysql-db`).
 2. **Terminology Fix:** Remove `"air-gapped"` for RDS everywhere and replace it with **`"isolated private DB subnets"`** (since `k3s` pods reach RDS on port `3306`).
 3. **CS2 → CS3 On-Premise Explanation:** Explicitly explain why the CS2 on-premise component was retired in CS3.
@@ -110,3 +110,30 @@
 - **Action:** Update template date (`Nov 25, 2026`). Explicitly reference `REQ-NCA-P3-05`. Update Section 3 ("Honest Hardening Gap") to note that **the `720h` retention + `compactor` gap has now been resolved in `IaC/monitoring_setup.sh` and verified live on `Monitoring-Server`!**
 - **Paste at the end of `DEL-11`:**
   > *"With centralized logging (`DEL-11`) in place and 30-day GDPR retention enforced, `DEL-12` documents the portal's REST API contract to prepare for automated `k6` performance and load testing in `DEL-13`."*
+
+---
+
+## Master Live Screenshot Checklist (`DEL-01` – `DEL-19`) — Capture Before `terraform destroy`
+
+> **Tip:** Take these screenshots while your AWS environment is running, then paste them into the matching `DEL` document (Google Docs / Word / Markdown).
+
+| Screenshot ID | Target DEL(s) | Where to Capture (Exact Screen / Command) | What It Proves |
+| :--- | :--- | :--- | :--- |
+| **SS-01** | `DEL-02`, `DEL-03` | **AWS Console → VPC → Subnets & Route Tables** (filter `VPC` `10.0.0.0/16`) | 4 isolated subnet tiers (`public_1a/1b`, `private_web_1a/1b`, `private_mgmt`, `private_db_1a/1b`) + IGW/NAT routing. |
+| **SS-02** | `DEL-03`, `DEL-10` | **AWS Console → EC2 → Instances** (filter `Project=CS3-Innovatech`) | Running Multi-AZ `k3s` cluster (`k3s-Server`, `k3s-Agent-1a`, `k3s-Agent-1b`), `Monitoring-Server`, and `GitHub-Self-Hosted-Runner` (private IPs only, no SSH). |
+| **SS-03** | `DEL-03`, `DEL-18` | **AWS Console → RDS → Databases → `main-mysql-db`** (Connectivity & Security + Configuration tabs) | Private RDS MySQL 8.0 (`publicly_accessible: No`, `db.t3.micro`, `20` GB encrypted) in `private_db` subnets. |
+| **SS-04** | `DEL-03`, `DEL-12` | **AWS Console → Route 53 → Hosted Zones → `innovatech.internal`** | Private DNS records (`db`, `monitoring`, `runner`, `k3s`) eliminating hardcoded IPs. |
+| **SS-05** | `DEL-04`, `DEL-07` | **AWS Console → IAM → User Groups** (`ino-all-employees`, `ino-developers`, `ino-platform-admins`, `ino-hr`, `ino-support`) + `cs3-k3s-read-db-password` | Group-based RBAC (no inline user policies) and least-privilege SSM secret read policy. |
+| **SS-06** | `DEL-05` | **Terminal (SSM on Runner or local `--mode local`)**: `python3 Scripts/lifecycle.py --mode aws --dry-run` + `audit.log` JSON output | Idempotent Joiner/Mover/Leaver execution and UTC structured audit trail. |
+| **SS-07** | `DEL-06`, `DEL-15` | **AWS Console → Systems Manager → Fleet Manager / State Manager** (`Innovatech-Automated-MultiNode-OS-Patching`) | Zero-SSH fleet management and scheduled Sunday `03:00 UTC` OS security patching across `PatchGroup=Innovatech-Fleet`. |
+| **SS-08** | `DEL-09`, `DEL-12` | **Browser:** `http://main-alb-1701791123.eu-central-1.elb.amazonaws.com` (HR Portal UI showing green `DB Connected` badge + employee table) & `/health` JSON | Live 3-tier HR Self-Service Portal working end-to-end through `main-alb`. |
+| **SS-09** | `DEL-09`, `DEL-10` | **GitHub Repo → Actions** (`Build & Push HR Portal Images` + `Deploy HR Portal to k3s` green runs) | Automated GHCR image builds (`amd64`) and repeatable SSM-based `k3s` CD pipeline. |
+| **SS-10** | `DEL-10`, `DEL-14` | **SSM Terminal on `k3s-Server`:** `kubectl get pods,svc,hpa,networkpolicy -n hr-portal -o wide` | Multi-AZ pod distribution, NodePorts `30080` & `30081`, HPA (`2-6` pods), and NetworkPolicies active. |
+| **SS-11** | `DEL-11`, `DEL-16` | **Grafana (`http://localhost:3000` via SSM port-forward to `Monitoring-Server`):** Explore → Loki `{namespace="hr-portal", app="hr-api"} | json` | Live JSON audit logs shipped by Promtail with `action` and `actor_role` labels (no PII in labels). |
+| **SS-12** | `DEL-13`, `DEL-14` | **Terminal / GitHub Actions (`loadtest-k6.yml`):** `k6 run Loadtests/baseline.js` & `stress.js` summary output + `kubectl get hpa -n hr-portal` | Baseline pass (`p(95)=22.07ms`, `0.00%` err) and Stress breaking point (`p(95)=1.47s`, HPA scaled `6/6` @ `137%` CPU). |
+| **SS-13** | `DEL-14` | **SSM Terminal on `k3s-Server`:** `kubectl delete pod <hr-api-pod> -n hr-portal` + `curl /health` + `kubectl get pods -n hr-portal` | Design-for-Failure proof: zero downtime during pod termination and `18s` self-healing. |
+| **SS-14** | `DEL-15` | **SSM Terminal on `k3s-Server`:** `kubectl auth can-i ... --as=system:serviceaccount:dev:dev-readonly-user` + `kubectl run nettest-dev ... curl http://hr-api.hr-portal.svc.cluster.local:5000/health` | Exact command + real error (`Failed to connect ... after 8 ms`) proving `NetworkPolicy` blocks lateral movement + RBAC denial. |
+| **SS-15** | `DEL-15` | **AWS Console → EC2 → Security Groups** (`cs3-k3s-nodes-sg` & `main-db-sg` Inbound Rules) | Least-privilege SG chaining (`alb_sg` → `30080`, `monitoring_sg` → `30081` & `9100`, `k3s_nodes_sg` → `3306`). |
+| **SS-16** | `DEL-16` | **Prometheus (`http://localhost:9090` via SSM port-forward):** Status → Targets (`all up`, including `hr-api`) + Alerts (`4` rules) | Live `hr-api` scraping on `:30081` and all 4 platform/API alert rules active. |
+| **SS-17** | `DEL-16`, `DEL-19` | **Grafana (`http://localhost:3000` via SSM port-forward):** Imported `Monitoring/innovatech-cs3-dashboard.json` showing request rate, `p(95)` latency, node CPU, and Loki logs | Unified single-pane observability dashboard during/after load tests. |
+| **SS-18** | `DEL-17` | **AWS Console → Billing & Cost Management → Cost Explorer** (last 30 days grouped by Service) + **AWS Budgets (`cs3-innovatech-monthly-budget`)** | Real 30-day spend (`$57.80`: RDS `$27.81`, EC2 `$24.42`) and `$25/mo` budget alert configuration. |
