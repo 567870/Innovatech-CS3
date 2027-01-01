@@ -41,8 +41,10 @@ export default function () {
     'admin list status 200': (r) => r.status === 200,
   });
 
-  // 4. RBAC negative check (unauthenticated -> 403)
-  const deniedRes = http.get(`${BASE_URL}/api/employees`);
+  // 4. RBAC negative check (unauthenticated -> 403 expected, not counted as http_req_failed)
+  const deniedRes = http.get(`${BASE_URL}/api/employees`, {
+    responseCallback: http.expectedStatuses(403),
+  });
   check(deniedRes, {
     'unauthorized returns 403': (r) => r.status === 403,
   });
