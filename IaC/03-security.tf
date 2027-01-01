@@ -453,9 +453,13 @@ resource "aws_iam_role_policy" "k3s_lifecycle_iam" {
     Version = "2012-10-17"
     Statement = [
       {
+        Effect   = "Allow"
+        Action   = ["iam:GetUser"]
+        Resource = "arn:aws:iam::*:user/*"
+      },
+      {
         Effect = "Allow"
         Action = [
-          "iam:GetUser",
           "iam:CreateUser",
           "iam:DeleteUser",
           "iam:TagUser",
