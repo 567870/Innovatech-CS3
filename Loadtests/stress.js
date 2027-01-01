@@ -2,6 +2,8 @@ import http from 'k6/http';
 import { check, sleep } from 'k6';
 
 const BASE_URL = (__ENV.TARGET_URL || 'http://127.0.0.1:30080').replace(/\/+$/, '');
+const ADMIN_EMAIL = __ENV.PORTAL_ADMIN_EMAIL || 'hr@innovatech.nl';
+const ADMIN_PASSWORD = __ENV.PORTAL_ADMIN_PASSWORD || '';
 
 export const options = {
   stages: [
@@ -12,13 +14,23 @@ export const options = {
     { duration: '20s', target: 0 },
   ],
   thresholds: {
-    // Stress test records breaking point rather than failing CI on high load;
-    // keep a sanity bound so complete target outage is still flagged.
     http_req_failed: ['rate<0.50'],
   },
 };
 
-export default function () {
+export function setup() {
+  if (!ADMIN_PASSWORD) {
+    throw new Error('PORTAL_ADMIN_PASSWORD env var is required for authenticated k6 stress test.');
+  }
+  const res = http.post(
+    `${BASE_URL}/api/auth/login`,
+    JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
+    { headers: { 'Content-Type': 'application/json' } }
+  );
+  return { token: res.json('token') };
+}
+
+export default function (data) {
   const healthRes = http.get(`${BASE_URL}/health`);
   check(healthRes, {
     'health 200': (r) => r.status === 200,
@@ -26,8 +38,7 @@ export default function () {
 
   const listRes = http.get(`${BASE_URL}/api/employees`, {
     headers: {
-      'X-Portal-Role': 'hr-admin',
-      'X-Portal-Email': 'stress@innovatech.nl',
+      Authorization: `Bearer ${data.token}`,
     },
   });
   check(listRes, {

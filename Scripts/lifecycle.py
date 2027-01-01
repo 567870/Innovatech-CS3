@@ -105,10 +105,10 @@ class LocalSQLiteDB:
     def seed_demo_data(self) -> None:
         old_date = (utc_now() - timedelta(days=35)).strftime("%Y-%m-%d %H:%M:%S")
         demo_rows = [
-            ("Daan Bakker", "daan.bakker@innovatech.nl", "Engineering", "developers", "nieuw", None, None),
-            ("Sanne de Vries", "sanne.devries@innovatech.nl", "IT Operations", "platform-admins", "actief", "i-mock-sanne-devries", None),
-            ("Bram Jansen", "bram.jansen@innovatech.nl", "Customer Support", "support", "vertrekt", "i-mock-bram-jansen", None),
-            ("Lisa Vermeer", "lisa.vermeer@innovatech.nl", "Human Resources", "hr-staff", "uit_dienst", None, old_date),
+            ("Daan Bakker", "daan.bakker@innovatech.nl", "Engineering", "software-engineer", "nieuw", None, None),
+            ("Sanne de Vries", "sanne.devries@innovatech.nl", "Infrastructure & Cloud", "platform-engineer", "actief", "i-mock-sanne-devries", None),
+            ("Bram Jansen", "bram.jansen@innovatech.nl", "Customer Support", "customer-support", "vertrekt", "i-mock-bram-jansen", None),
+            ("Lisa Vermeer", "lisa.vermeer@innovatech.nl", "Human Resources", "hr-specialist", "uit_dienst", None, old_date),
         ]
         for row in demo_rows:
             self.conn.execute(
@@ -235,7 +235,7 @@ class LocalMockIAM:
     def seed_demo_iam(self) -> None:
         self.state["users"].setdefault(
             "sanne.devries@innovatech.nl",
-            {"groups": ["ino-all-employees", "ino-developers"], "access_keys": {"AKIAMOCK002": "Active"}},
+            {"groups": ["ino-all-employees", "ino-platform-engineering"], "access_keys": {"AKIAMOCK002": "Active"}},
         )
         self.state["users"].setdefault(
             "bram.jansen@innovatech.nl",

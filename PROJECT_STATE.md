@@ -1,6 +1,6 @@
 # Innovatech CS3 — Project State & Handoff
 
-**Last Updated:** 2027-01-01 (Phase 4 Step 4B — `DEL-16`–`DEL-19` Complete; Only `DEL-20` Remaining)
+**Last Updated:** 2027-01-01 (Major Update: Signed Token Auth, Clean Corporate UI, Auto-Email, 6 Company Roles)
 **AWS Region:** `eu-central-1` (Frankfurt)
 **Local Environment:** macOS (`zsh`) at `~/Projects/Innovatech-CS3`
 **Academic Track:** Fontys HBO-ICT MA-NCA — Associate Degree (AD) | **Flavor A:** Infrastructure Performance Engineer

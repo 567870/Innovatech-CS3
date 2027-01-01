@@ -22,25 +22,27 @@ flowchart LR
 
 ---
 
-## 1. Authentication & Authorization Model (RBAC)
+## 1. Authentication & Authorization Model (Signed Bearer Tokens)
 
-> **Security Disclosure (Prototype vs. Production):**  
-> In the current MVP implementation (`Portal/api/app.py`), authorization is enforced **server-side** using HTTP request headers (`X-Portal-Role` and `X-Portal-Email`). Because there is no signed JWT/OIDC token verification yet, **these headers are client-supplied and must be treated as a prototype control only** (not production-grade authentication). In production, an OIDC/OAuth2 reverse proxy (e.g., Keycloak or AWS IAM Identity Center) must validate the user token and inject verified identity headers.
+> **Security Upgrade:**  
+> `Portal/api/app.py` now verifies user credentials via `POST /api/auth/login` and issues a **cryptographically signed, 8-hour expiring Bearer token** (`itsdangerous.URLSafeTimedSerializer` with `HMAC-SHA256`). Spoofable `X-Portal-Role` client headers are **ignored** (`401 Unauthorized` without a valid Bearer token). In full enterprise production, `POST /api/auth/login` is federated via an OIDC/SAML IdP (Keycloak or AWS IAM Identity Center).
 
-| Header | Required For | Allowed Values | Behavior |
-| :--- | :--- | :--- | :--- |
-| `X-Portal-Role` | `/api/employees*` | `hr-admin`, `admin`, `employee` | `hr-admin` / `admin` can list all employees, create, update, and offboard. `employee` can only read their own record. Any other/missing value returns `403 Forbidden`. |
-| `X-Portal-Email` | `GET /api/employees` when `X-Portal-Role: employee`; optional for audit logging | Valid employee email (case-insensitive) | Used to filter `WHERE email = %s` for self-service view and recorded as `actor_email` in UTC JSON audit logs. |
+| Header / Endpoint | Required For | Behavior |
+| :--- | :--- | :--- |
+| `POST /api/auth/login` | Obtaining a session token | Accepts `{ "email", "password" }`. Returns `{ "token", "email", "portal_role", "expires_in": 28800 }` (`200`) or `401 Unauthorized`. |
+| `Authorization: Bearer <token>` | All `/api/employees*` endpoints | Verified server-side (`401` if missing/expired/invalid). `hr-admin` can list/create/update/offboard; `employee` can only read their own record (`403` on admin write endpoints). |
 
 ---
 
 ## 2. Allowed Domain Values
 
 - **Allowed `role` values** (aligned with `Scripts/role_matrix.json`):
-  - `developers`
-  - `platform-admins`
-  - `hr-staff`
-  - `support`
+  - `software-engineer` (Engineering)
+  - `platform-engineer` (Infrastructure & Cloud)
+  - `hr-specialist` (Human Resources)
+  - `customer-support` (Customer Support)
+  - `finance-ops` (Finance)
+  - `security-analyst` (Information Security)
 - **Lifecycle `status` values** (managed across Portal & `Scripts/lifecycle.py`):
   - `nieuw` (set on `POST /api/employees`)
   - `actief` (set by `lifecycle.py` after IAM/workspace provisioning)
@@ -118,14 +120,15 @@ Returns all employees (for `hr-admin`/`admin`) or only the matching employee rec
 ### 3.4 Onboard Employee (Joiner) — `POST /api/employees`
 Creates a new employee record with `status = 'nieuw'` and emits an `HR_ONBOARD_REQUEST` UTC JSON audit log.
 
-- **Headers:** `X-Portal-Role: hr-admin` (or `admin`), `Content-Type: application/json`
-- **Request Body:**
+- **Headers:** `Authorization: Bearer <hr-admin-token>`, `Content-Type: application/json`
+- **Request Body:** (`first_name` + `surname` or `name`; UI auto-generates `email` as `firstname.surname@innovatech.nl`)
   ```json
   {
-    "name": "Emma Visser",
+    "first_name": "Emma",
+    "surname": "Visser",
     "email": "emma.visser@innovatech.nl",
     "department": "Engineering",
-    "role": "developers"
+    "role": "software-engineer"
   }
   ```
 - **Responses:**

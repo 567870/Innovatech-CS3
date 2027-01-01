@@ -46,8 +46,8 @@
     # ==========================================================================
     # REQ-NCA-P3-03: ROLE-BASED APPLICATION DEPLOYMENT (STRICT SEPARATION)
     # ==========================================================================
-    - name: Install Developer tools (Git, Docker CLI, VS Code)
-      when: employee_role == "developers"
+    - name: Install Software Engineer tools (Git, Docker CLI, VS Code)
+      when: employee_role == "software-engineer"
       block:
         - name: Install Git and Docker CLI
           ansible.builtin.apt:
@@ -73,8 +73,8 @@
           args:
             creates: /usr/bin/code
 
-    - name: Install Platform Admin tools (Terraform, kubectl, AWS CLI)
-      when: employee_role == "platform-admins"
+    - name: Install Platform & Cloud Engineer tools (Terraform, kubectl, AWS CLI)
+      when: employee_role == "platform-engineer"
       block:
         - name: Install base admin utilities
           ansible.builtin.apt:
@@ -112,8 +112,8 @@
           args:
             creates: /usr/local/bin/aws
 
-    - name: Install HR Staff tools (LibreOffice, Chromium - NO Dev/Admin tools)
-      when: employee_role == "hr-staff"
+    - name: Install HR & People Operations tools (LibreOffice, Chromium - NO Dev/Admin tools)
+      when: employee_role == "hr-specialist"
       ansible.builtin.apt:
         name:
           - libreoffice
@@ -122,7 +122,7 @@
         update_cache: true
 
     - name: Install Customer Support tools (Chromium + Ticketing/CRM bookmark)
-      when: employee_role == "support"
+      when: employee_role == "customer-support"
       block:
         - name: Install Chromium browser
           ansible.builtin.apt:
@@ -140,6 +140,37 @@
             content: |
               [InternetShortcut]
               URL=https://support.innovatech.internal
+
+    - name: Install Finance & Payroll tools (LibreOffice, Chromium + ERP shortcut)
+      when: employee_role == "finance-ops"
+      block:
+        - name: Install Finance office suite
+          ansible.builtin.apt:
+            name:
+              - libreoffice
+              - chromium-browser
+            state: present
+            update_cache: true
+
+        - name: Create ERP/Payroll desktop shortcut
+          ansible.builtin.copy:
+            dest: "/home/{{ linux_username }}/payroll-erp.url"
+            owner: "{{ linux_username }}"
+            group: "{{ linux_username }}"
+            mode: '0644'
+            content: |
+              [InternetShortcut]
+              URL=https://finance.innovatech.internal
+
+    - name: Install Security & Compliance Analyst tools (Read-Only Audit CLI)
+      when: employee_role == "security-analyst"
+      ansible.builtin.apt:
+        name:
+          - jq
+          - curl
+          - chromium-browser
+        state: present
+        update_cache: true
 
     - name: Record workspace provisioning audit marker
       ansible.builtin.copy:

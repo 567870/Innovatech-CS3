@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Innovatech Solutions — HR Self-Service Portal</title>
+  <title>Innovatech — HR Self-Service Portal</title>
   <style>
     :root {
       --bg: #f1f5f9;
@@ -34,26 +34,30 @@
     .brand { display: flex; flex-direction: column; gap: 2px; }
     .brand strong { font-size: 18px; letter-spacing: -0.2px; }
     .brand span { font-size: 12px; color: #94a3b8; }
-    .badge { padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .header-right { display: flex; align-items: center; gap: 12px; }
+    .user-chip { font-size: 12px; color: #cbd5e1; }
+    .badge { padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; }
     .badge.ok { background: #16a34a; color: #fff; }
     .badge.err { background: #dc2626; color: #fff; }
-    main { max-width: 1180px; margin: 24px auto; padding: 0 20px 40px; }
+    main { max-width: 1180px; margin: 28px auto; padding: 0 20px 40px; }
+    .login-wrap { max-width: 420px; margin: 60px auto; }
     .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 20px; }
     .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
     .kpi .label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
     .kpi .value { font-size: 28px; font-weight: 700; margin-top: 6px; color: var(--text); }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px 22px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
-    .card-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 22px 24px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    .card-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
     h2 { margin: 0; font-size: 16px; font-weight: 700; }
-    .proto-tag { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; background: var(--warn-bg); color: var(--warn-text); }
     .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-    label { font-size: 13px; font-weight: 500; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-    input, select, button { padding: 8px 11px; border-radius: 7px; border: 1px solid #cbd5e1; font-size: 13px; background: #fff; color: var(--text); }
+    .stack { display: flex; flex-direction: column; gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 160px; }
+    .field label { font-size: 12px; font-weight: 600; color: var(--muted); }
+    input, select, button { padding: 9px 12px; border-radius: 7px; border: 1px solid #cbd5e1; font-size: 13px; background: #fff; color: var(--text); }
     input:focus, select:focus { outline: 2px solid #93c5fd; border-color: var(--primary); }
     button { background: var(--primary); color: #fff; border: none; cursor: pointer; font-weight: 600; transition: background 0.15s; }
     button:hover { background: var(--primary-hover); }
-    button.secondary { background: #e2e8f0; color: #1e293b; }
-    button.secondary:hover { background: #cbd5e1; }
+    button.secondary { background: #334155; color: #fff; }
+    button.secondary:hover { background: #475569; }
     button.danger { background: var(--danger); }
     button.danger:hover { background: var(--danger-hover); }
     .table-wrap { overflow-x: auto; }
@@ -67,114 +71,158 @@
     .pill.vertrekt { background: var(--warn-bg); color: var(--warn-text); }
     .pill.uit_dienst { background: var(--gray-bg); color: var(--gray-text); }
     .actions-cell { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
-    .dept-input { width: 120px; padding: 6px 8px; font-size: 12px; }
-    #feedback { margin-top: 10px; font-size: 13px; font-weight: 600; min-height: 18px; }
+    .dept-input { width: 140px; padding: 6px 8px; font-size: 12px; }
+    #feedback, #loginError { margin-top: 10px; font-size: 13px; font-weight: 600; min-height: 18px; }
+    #loginError { color: var(--danger); }
     .hidden { display: none; }
-    code { background: #f1f5f9; padding: 2px 5px; border-radius: 4px; font-size: 12px; }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
-      <strong>Innovatech Solutions — HR Self-Service Portal</strong>
-      <span>CS3 Automated Employee Lifecycle Platform (Sendcloud Scenario • eu-central-1)</span>
+      <strong>Innovatech HR Portal</strong>
+      <span>People Operations &amp; Access Self-Service</span>
     </div>
-    <span id="healthBadge" class="badge">Checking API &amp; RDS...</span>
+    <div class="header-right">
+      <span id="userChip" class="user-chip hidden"></span>
+      <span id="healthBadge" class="badge">Checking status...</span>
+      <button id="logoutBtn" class="secondary hidden" onclick="logout()">Sign Out</button>
+    </div>
   </header>
 
   <main>
-    <!-- Prototype IdP Claim Bar -->
-    <div class="card">
-      <div class="card-header">
-        <h2>Active Portal Session (RBAC Context)</h2>
-        <span class="proto-tag">Prototype IdP Claim (Production requires OIDC/JWT Proxy)</span>
-      </div>
-      <div class="row">
-        <label>Portal Role:
-          <select id="portalRole" onchange="onRoleChange()">
-            <option value="hr-admin">hr-admin (Full HR Management)</option>
-            <option value="employee">employee (Own Profile Only)</option>
-          </select>
-        </label>
-        <input id="portalEmail" type="email" placeholder="employee@innovatech.nl" value="hr@innovatech.nl" />
-        <button onclick="loadEmployees()">Refresh View</button>
-      </div>
-      <div id="feedback"></div>
-    </div>
-
-    <!-- Live KPI Summary -->
-    <div class="kpi-grid">
-      <div class="kpi"><div class="label">Visible Employees</div><div class="value" id="kpiTotal">0</div></div>
-      <div class="kpi"><div class="label">Pending Joiners (nieuw)</div><div class="value" id="kpiNieuw">0</div></div>
-      <div class="kpi"><div class="label">Active (actief)</div><div class="value" id="kpiActief">0</div></div>
-      <div class="kpi"><div class="label">Offboarding / Archived</div><div class="value" id="kpiLeaver">0</div></div>
-    </div>
-
-    <!-- Onboarding Form (hr-admin only) -->
-    <div id="onboardCard" class="card">
-      <div class="card-header">
-        <h2>Onboard New Employee (Joiner &rarr; status: <code>nieuw</code>)</h2>
-      </div>
-      <form class="row" onsubmit="onboardEmployee(event)">
-        <input id="empName" placeholder="Full Name" required />
-        <input id="empEmail" type="email" placeholder="name@innovatech.nl" required />
-        <input id="empDept" placeholder="Department (e.g. Engineering)" required />
-        <select id="empRole">
-          <option value="developers">developers</option>
-          <option value="platform-admins">platform-admins</option>
-          <option value="hr-staff">hr-staff</option>
-          <option value="support">support</option>
-        </select>
-        <button type="submit">Create Joiner</button>
-      </form>
-    </div>
-
-    <!-- Employee Directory -->
-    <div class="card">
-      <div class="card-header">
-        <h2 id="tableTitle">Employee Directory (RDS MySQL &mdash; labdb)</h2>
-        <div class="row">
-          <input id="searchBox" type="search" placeholder="Search name or email..." oninput="renderTable()" />
-          <select id="filterRole" onchange="renderTable()">
-            <option value="">All Roles</option>
-            <option value="developers">developers</option>
-            <option value="platform-admins">platform-admins</option>
-            <option value="hr-staff">hr-staff</option>
-            <option value="support">support</option>
-          </select>
-          <select id="filterStatus" onchange="renderTable()">
-            <option value="">All Statuses</option>
-            <option value="nieuw">nieuw</option>
-            <option value="actief">actief</option>
-            <option value="vertrekt">vertrekt</option>
-            <option value="uit_dienst">uit_dienst</option>
-          </select>
+    <!-- Authenticated Sign-In View -->
+    <div id="loginView" class="login-wrap">
+      <div class="card">
+        <div class="card-header">
+          <h2>Sign In to Innovatech HR</h2>
         </div>
+        <form class="stack" onsubmit="handleLogin(event)">
+          <div class="field">
+            <label for="loginEmail">Work Email</label>
+            <input id="loginEmail" type="email" placeholder="hr@innovatech.nl" required />
+          </div>
+          <div class="field">
+            <label for="loginPassword">Password</label>
+            <input id="loginPassword" type="password" placeholder="Enter your password" required />
+          </div>
+          <button type="submit">Sign In</button>
+        </form>
+        <div id="loginError"></div>
+      </div>
+    </div>
+
+    <!-- Authenticated Portal View -->
+    <div id="portalView" class="hidden">
+      <div class="kpi-grid">
+        <div class="kpi"><div class="label">Total Employees</div><div class="value" id="kpiTotal">0</div></div>
+        <div class="kpi"><div class="label">Onboarding</div><div class="value" id="kpiNieuw">0</div></div>
+        <div class="kpi"><div class="label">Active</div><div class="value" id="kpiActief">0</div></div>
+        <div class="kpi"><div class="label">Offboarding</div><div class="value" id="kpiLeaver">0</div></div>
       </div>
 
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Name</th>
-              <th>Email</th>
-              <th>Department</th>
-              <th>Role</th>
-              <th>Status</th>
-              <th>Workspace ID</th>
-              <th id="actionsHeader">Actions</th>
-            </tr>
-          </thead>
-          <tbody id="empTableBody"></tbody>
-        </table>
+      <div id="onboardCard" class="card hidden">
+        <div class="card-header">
+          <h2>Onboard New Employee</h2>
+        </div>
+        <form class="row" onsubmit="onboardEmployee(event)">
+          <div class="field">
+            <label for="empFirstName">First Name</label>
+            <input id="empFirstName" placeholder="e.g. Daan" oninput="updateAutoEmail()" required />
+          </div>
+          <div class="field">
+            <label for="empSurname">Surname</label>
+            <input id="empSurname" placeholder="e.g. Bakker" oninput="updateAutoEmail()" required />
+          </div>
+          <div class="field">
+            <label for="empEmail">Work Email</label>
+            <input id="empEmail" type="email" placeholder="daan.bakker@innovatech.nl" oninput="emailManuallyEdited = true" required />
+          </div>
+          <div class="field">
+            <label for="empDept">Department</label>
+            <input id="empDept" placeholder="Engineering" value="Engineering" required />
+          </div>
+          <div class="field">
+            <label for="empRole">Role</label>
+            <select id="empRole" onchange="syncDepartmentFromRole()">
+              <option value="software-engineer">Software Engineer</option>
+              <option value="platform-engineer">Platform &amp; Cloud Engineer</option>
+              <option value="hr-specialist">HR &amp; People Operations</option>
+              <option value="customer-support">Customer Support Specialist</option>
+              <option value="finance-ops">Finance &amp; Payroll Specialist</option>
+              <option value="security-analyst">Security &amp; Compliance Analyst</option>
+            </select>
+          </div>
+          <div class="field" style="flex:0; min-width:auto; align-self:flex-end;">
+            <button type="submit">Add Employee</button>
+          </div>
+        </form>
+        <div id="feedback"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 id="tableTitle">Employee Directory</h2>
+          <div class="row">
+            <input id="searchBox" type="search" placeholder="Search name or email..." oninput="renderTable()" />
+            <select id="filterRole" onchange="renderTable()">
+              <option value="">All Roles</option>
+              <option value="software-engineer">Software Engineer</option>
+              <option value="platform-engineer">Platform &amp; Cloud Engineer</option>
+              <option value="hr-specialist">HR &amp; People Operations</option>
+              <option value="customer-support">Customer Support Specialist</option>
+              <option value="finance-ops">Finance &amp; Payroll Specialist</option>
+              <option value="security-analyst">Security &amp; Compliance Analyst</option>
+            </select>
+            <select id="filterStatus" onchange="renderTable()">
+              <option value="">All Statuses</option>
+              <option value="nieuw">Onboarding</option>
+              <option value="actief">Active</option>
+              <option value="vertrekt">Offboarding</option>
+              <option value="uit_dienst">Archived</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Department</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Workspace</th>
+                <th id="actionsHeader">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="empTableBody"></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </main>
 
   <script>
-    const ROLES = ["developers", "platform-admins", "hr-staff", "support"];
+    const ROLE_META = {
+      "software-engineer": { label: "Software Engineer", dept: "Engineering" },
+      "platform-engineer": { label: "Platform & Cloud Engineer", dept: "Infrastructure & Cloud" },
+      "hr-specialist": { label: "HR & People Operations", dept: "Human Resources" },
+      "customer-support": { label: "Customer Support Specialist", dept: "Customer Support" },
+      "finance-ops": { label: "Finance & Payroll Specialist", dept: "Finance" },
+      "security-analyst": { label: "Security & Compliance Analyst", dept: "Information Security" },
+    };
+    const STATUS_LABELS = {
+      nieuw: "Onboarding",
+      actief: "Active",
+      vertrekt: "Offboarding",
+      uit_dienst: "Archived",
+    };
+
     let cachedEmployees = [];
+    let emailManuallyEdited = false;
 
     function escapeHtml(str) {
       return String(str ?? "")
@@ -185,27 +233,101 @@
         .replace(/'/g, "&#39;");
     }
 
+    function slugifyPart(val) {
+      return val.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    }
+
+    function updateAutoEmail() {
+      if (emailManuallyEdited) return;
+      const first = slugifyPart(document.getElementById("empFirstName").value);
+      const last = slugifyPart(document.getElementById("empSurname").value);
+      const emailEl = document.getElementById("empEmail");
+      if (first && last) {
+        emailEl.value = `${first}.${last}@innovatech.nl`;
+      } else if (first) {
+        emailEl.value = `${first}@innovatech.nl`;
+      } else {
+        emailEl.value = "";
+      }
+    }
+
+    function syncDepartmentFromRole() {
+      const role = document.getElementById("empRole").value;
+      if (ROLE_META[role]) {
+        document.getElementById("empDept").value = ROLE_META[role].dept;
+      }
+    }
+
+    function getSession() {
+      const token = sessionStorage.getItem("hr_token");
+      const email = sessionStorage.getItem("hr_email");
+      const role = sessionStorage.getItem("hr_role");
+      return token ? { token, email, role } : null;
+    }
+
     function authHeaders() {
+      const session = getSession();
       return {
         "Content-Type": "application/json",
-        "X-Portal-Role": document.getElementById("portalRole").value,
-        "X-Portal-Email": document.getElementById("portalEmail").value.trim(),
+        "Authorization": session ? `Bearer ${session.token}` : "",
       };
     }
 
     function setMessage(text, isError = false) {
       const el = document.getElementById("feedback");
+      if (!el) return;
       el.textContent = text;
       el.style.color = isError ? "#dc2626" : "#15803d";
     }
 
-    function onRoleChange() {
-      const isAdmin = document.getElementById("portalRole").value === "hr-admin";
+    async function handleLogin(event) {
+      event.preventDefault();
+      document.getElementById("loginError").textContent = "";
+      const email = document.getElementById("loginEmail").value.trim();
+      const password = document.getElementById("loginPassword").value;
+
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("loginError").textContent = data.error || "Sign in failed";
+        return;
+      }
+      sessionStorage.setItem("hr_token", data.token);
+      sessionStorage.setItem("hr_email", data.email);
+      sessionStorage.setItem("hr_role", data.portal_role);
+      document.getElementById("loginPassword").value = "";
+      syncAuthView();
+    }
+
+    function logout() {
+      sessionStorage.removeItem("hr_token");
+      sessionStorage.removeItem("hr_email");
+      sessionStorage.removeItem("hr_role");
+      cachedEmployees = [];
+      syncAuthView();
+    }
+
+    function syncAuthView() {
+      const session = getSession();
+      const loggedIn = Boolean(session);
+      document.getElementById("loginView").classList.toggle("hidden", loggedIn);
+      document.getElementById("portalView").classList.toggle("hidden", !loggedIn);
+      document.getElementById("logoutBtn").classList.toggle("hidden", !loggedIn);
+
+      const chip = document.getElementById("userChip");
+      chip.classList.toggle("hidden", !loggedIn);
+
+      if (!loggedIn) return;
+
+      const isAdmin = session.role === "hr-admin";
+      chip.textContent = `${session.email} (${session.role})`;
       document.getElementById("onboardCard").classList.toggle("hidden", !isAdmin);
       document.getElementById("actionsHeader").classList.toggle("hidden", !isAdmin);
-      document.getElementById("tableTitle").textContent = isAdmin
-        ? "Employee Directory (RDS MySQL — labdb)"
-        : "My Employee Profile (Read-Only)";
+      document.getElementById("tableTitle").textContent = isAdmin ? "Employee Directory" : "My Profile";
       loadEmployees();
     }
 
@@ -213,10 +335,10 @@
       const badge = document.getElementById("healthBadge");
       try {
         const res = await fetch("/health");
-        badge.textContent = res.ok ? "API + RDS: Connected" : "Degraded";
+        badge.textContent = res.ok ? "System Online" : "System Degraded";
         badge.className = "badge " + (res.ok ? "ok" : "err");
       } catch {
-        badge.textContent = "API Unreachable";
+        badge.textContent = "System Offline";
         badge.className = "badge err";
       }
     }
@@ -229,7 +351,8 @@
     }
 
     function renderTable() {
-      const isAdmin = document.getElementById("portalRole").value === "hr-admin";
+      const session = getSession();
+      const isAdmin = session && session.role === "hr-admin";
       const q = document.getElementById("searchBox").value.trim().toLowerCase();
       const roleFilter = document.getElementById("filterRole").value;
       const statusFilter = document.getElementById("filterStatus").value;
@@ -249,11 +372,13 @@
       }
 
       for (const emp of filtered) {
-        const roleSelect = ROLES.map(
-          (r) => `<option value="${r}" ${r === emp.role ? "selected" : ""}>${r}</option>`
+        const roleOptions = Object.entries(ROLE_META).map(
+          ([key, meta]) => `<option value="${key}" ${key === emp.role ? "selected" : ""}>${meta.label}</option>`
         ).join("");
 
-        const statusClass = ["nieuw", "actief", "vertrekt", "uit_dienst"].includes(emp.status) ? emp.status : "uit_dienst";
+        const statusClass = STATUS_LABELS[emp.status] ? emp.status : "uit_dienst";
+        const statusText = STATUS_LABELS[emp.status] || emp.status;
+        const roleLabel = ROLE_META[emp.role] ? ROLE_META[emp.role].label : emp.role;
 
         const deptCell = isAdmin
           ? `<input class="dept-input" id="dept-${emp.id}" value="${escapeHtml(emp.department)}" />`
@@ -262,8 +387,8 @@
         const actionsCell = isAdmin
           ? `<td>
                <div class="actions-cell">
-                 <select id="role-${emp.id}">${roleSelect}</select>
-                 <button onclick="updateEmployee(${emp.id})">Save / Move</button>
+                 <select id="role-${emp.id}">${roleOptions}</select>
+                 <button onclick="updateEmployee(${emp.id})">Save</button>
                  <button class="danger" onclick="offboard(${emp.id}, '${escapeHtml(emp.email)}')">Offboard</button>
                </div>
              </td>`
@@ -275,9 +400,9 @@
             <td><strong>${escapeHtml(emp.name)}</strong></td>
             <td>${escapeHtml(emp.email)}</td>
             <td>${deptCell}</td>
-            <td><code>${escapeHtml(emp.role)}</code></td>
-            <td><span class="pill ${statusClass}">${escapeHtml(emp.status)}</span></td>
-            <td>${emp.workspace_id ? `<code>${escapeHtml(emp.workspace_id)}</code>` : "&mdash;"}</td>
+            <td>${escapeHtml(roleLabel)}</td>
+            <td><span class="pill ${statusClass}">${escapeHtml(statusText)}</span></td>
+            <td>${emp.workspace_id ? escapeHtml(emp.workspace_id) : "&mdash;"}</td>
             ${actionsCell}
           </tr>`;
       }
@@ -285,6 +410,10 @@
 
     async function loadEmployees() {
       const res = await fetch("/api/employees", { headers: authHeaders() });
+      if (res.status === 401) {
+        logout();
+        return;
+      }
       const data = await res.json();
       if (!res.ok) {
         cachedEmployees = [];
@@ -301,9 +430,10 @@
     async function onboardEmployee(event) {
       event.preventDefault();
       const payload = {
-        name: document.getElementById("empName").value,
-        email: document.getElementById("empEmail").value,
-        department: document.getElementById("empDept").value,
+        first_name: document.getElementById("empFirstName").value.trim(),
+        surname: document.getElementById("empSurname").value.trim(),
+        email: document.getElementById("empEmail").value.trim(),
+        department: document.getElementById("empDept").value.trim(),
         role: document.getElementById("empRole").value,
       };
       const res = await fetch("/api/employees", {
@@ -312,9 +442,11 @@
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (!res.ok) return setMessage(data.error || "Onboard failed", true);
-      setMessage(`Joiner created: ${data.email} (status: ${data.status})`);
+      if (!res.ok) return setMessage(data.error || "Could not create employee", true);
+      setMessage(`Added ${data.name} (${data.email})`);
       event.target.reset();
+      emailManuallyEdited = false;
+      syncDepartmentFromRole();
       loadEmployees();
     }
 
@@ -328,12 +460,12 @@
       });
       const data = await res.json();
       if (!res.ok) return setMessage(data.error || "Update failed", true);
-      setMessage(`Mover updated: Employee #${id} -> ${data.role} (${data.department})`);
+      setMessage(`Updated employee #${id} to ${ROLE_META[data.role]?.label || data.role}`);
       loadEmployees();
     }
 
     async function offboard(id, email) {
-      if (!confirm(`Confirm offboarding for ${email}? This will mark status as 'vertrekt' for lifecycle revocation.`)) {
+      if (!confirm(`Confirm offboarding for ${email}? Access will be scheduled for revocation.`)) {
         return;
       }
       const res = await fetch(`/api/employees/${id}/offboard`, {
@@ -342,12 +474,12 @@
       });
       const data = await res.json();
       if (!res.ok) return setMessage(data.error || "Offboard failed", true);
-      setMessage(`Offboard requested: ${data.email} (status: ${data.status})`);
+      setMessage(`Offboarding initiated for ${data.email}`);
       loadEmployees();
     }
 
     checkHealth();
-    loadEmployees();
+    syncAuthView();
   </script>
 </body>
 </html>

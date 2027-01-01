@@ -1,18 +1,37 @@
 """Innovatech Solutions (CS3) - HR Self-Service Portal Backend API."""
 
 from datetime import datetime, timezone
+import hmac
 import json
 import os
+import secrets
 import time
 
 from flask import Flask, Response, g, jsonify, request
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 import pymysql
 
 app = Flask(__name__)
 
-ALLOWED_ROLES = {"developers", "platform-admins", "hr-staff", "support"}
+ALLOWED_ROLES = {
+    "software-engineer",
+    "platform-engineer",
+    "hr-specialist",
+    "customer-support",
+    "finance-ops",
+    "security-analyst",
+}
 ADMIN_PORTAL_ROLES = {"hr-admin", "admin"}
+TOKEN_MAX_AGE_SECONDS = 28800  # 8 hours
+
+# Signing secret from Kubernetes Secret / env (ephemeral fallback for local dev only)
+_SIGNING_SECRET = (
+    os.environ.get("PORTAL_AUTH_SECRET")
+    or os.environ.get("DB_PASSWORD")
+    or secrets.token_hex(32)
+)
+_TOKEN_SERIALIZER = URLSafeTimedSerializer(_SIGNING_SECRET, salt="innovatech-hr-portal-auth")
 
 # Prometheus metrics (REQ-NCA-P3-05 & Flavor A)
 REQUEST_COUNT = Counter(
@@ -25,11 +44,12 @@ REQUEST_LATENCY = Histogram(
 
 def log_audit(action: str, target_email: str, details: dict) -> None:
     """Emit structured UTC JSON audit logs to stdout for Loki/Promtail."""
+    identity = getattr(g, "identity", None) or {}
     entry = {
         "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "component": "hr-portal-api",
-        "actor_role": request.headers.get("X-Portal-Role", "anonymous"),
-        "actor_email": request.headers.get("X-Portal-Email", "unknown"),
+        "actor_role": identity.get("role", "anonymous"),
+        "actor_email": identity.get("email", "unknown"),
         "action": action,
         "target_employee": target_email,
         "details": details,
@@ -82,17 +102,40 @@ def serialize_row(row: dict) -> dict:
     }
 
 
+def authenticate_request():
+    """Verify cryptographic Bearer token on protected endpoints (ignores spoofable headers)."""
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer "):
+        return jsonify({"error": "Unauthorized: valid Bearer token required"}), 401
+    token = auth_header.split(" ", 1)[1].strip()
+    try:
+        payload = _TOKEN_SERIALIZER.loads(token, max_age=TOKEN_MAX_AGE_SECONDS)
+    except SignatureExpired:
+        return jsonify({"error": "Unauthorized: session token expired"}), 401
+    except BadSignature:
+        return jsonify({"error": "Unauthorized: invalid session token"}), 401
+
+    g.identity = {
+        "email": str(payload.get("email", "")).lower(),
+        "role": str(payload.get("role", "")).lower(),
+    }
+    return None
+
+
 def require_hr_admin():
-    """Enforce server-side RBAC for HR administrative write endpoints."""
-    role = request.headers.get("X-Portal-Role", "").lower()
-    if role not in ADMIN_PORTAL_ROLES:
-        return jsonify({"error": "Forbidden: hr-admin or admin role required"}), 403
+    """Enforce authenticated server-side RBAC for HR administrative write endpoints."""
+    unauth = authenticate_request()
+    if unauth:
+        return unauth
+    if g.identity["role"] not in ADMIN_PORTAL_ROLES:
+        return jsonify({"error": "Forbidden: hr-admin role required"}), 403
     return None
 
 
 @app.before_request
 def start_timer():
     g.start_time = time.perf_counter()
+    g.identity = None
 
 
 @app.after_request
@@ -122,10 +165,57 @@ def metrics():
     return Response(generate_latest(), mimetype=CONTENT_TYPE_LATEST)
 
 
+@app.route("/api/auth/login", methods=["POST"])
+def login():
+    """Verify user credentials server-side and issue a signed expiring session token."""
+    data = request.get_json(silent=True) or {}
+    email = str(data.get("email", "")).strip().lower()
+    password = str(data.get("password", ""))
+
+    if not email or not password:
+        return jsonify({"error": "Email and password are required"}), 400
+
+    admin_email = os.environ.get("PORTAL_ADMIN_EMAIL", "hr@innovatech.nl").strip().lower()
+    admin_pass = os.environ.get("PORTAL_ADMIN_PASSWORD") or os.environ.get("DB_PASSWORD", "")
+    emp_pass = os.environ.get("PORTAL_EMPLOYEE_PASSWORD") or admin_pass
+
+    if email == admin_email and admin_pass and hmac.compare_digest(password, admin_pass):
+        role = "hr-admin"
+    elif emp_pass and hmac.compare_digest(password, emp_pass):
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT email FROM employees WHERE email = %s", (email,))
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        if not row:
+            log_audit("AUTH_LOGIN_FAILED", email, {"reason": "unknown_user"})
+            return jsonify({"error": "Invalid email or password"}), 401
+        role = "employee"
+    else:
+        log_audit("AUTH_LOGIN_FAILED", email, {"reason": "invalid_credentials"})
+        return jsonify({"error": "Invalid email or password"}), 401
+
+    token = _TOKEN_SERIALIZER.dumps({"email": email, "role": role})
+    g.identity = {"email": email, "role": role}
+    log_audit("AUTH_LOGIN_SUCCESS", email, {"portal_role": role})
+    return jsonify({
+        "token": token,
+        "email": email,
+        "portal_role": role,
+        "expires_in": TOKEN_MAX_AGE_SECONDS,
+    }), 200
+
+
 @app.route("/api/employees", methods=["GET"])
 def list_employees():
-    portal_role = request.headers.get("X-Portal-Role", "").lower()
-    portal_email = request.headers.get("X-Portal-Email", "").strip().lower()
+    unauth = authenticate_request()
+    if unauth:
+        return unauth
+
+    portal_role = g.identity["role"]
+    portal_email = g.identity["email"]
 
     conn = get_db_connection()
     try:
@@ -137,7 +227,7 @@ def list_employees():
                 cur.execute("SELECT * FROM employees WHERE email = %s", (portal_email,))
                 rows = cur.fetchall()
             else:
-                return jsonify({"error": "Forbidden: provide valid X-Portal-Role"}), 403
+                return jsonify({"error": "Forbidden: insufficient portal role"}), 403
         return jsonify([serialize_row(r) for r in rows]), 200
     finally:
         conn.close()
@@ -150,14 +240,16 @@ def create_employee():
         return denied
 
     data = request.get_json(silent=True) or {}
-    name = str(data.get("name", "")).strip()
+    first_name = str(data.get("first_name", "")).strip()
+    surname = str(data.get("surname", "")).strip()
+    name = str(data.get("name", "")).strip() or f"{first_name} {surname}".strip()
     email = str(data.get("email", "")).strip().lower()
     department = str(data.get("department", "")).strip()
     role = str(data.get("role", "")).strip().lower()
 
     if not name or not email or not department or role not in ALLOWED_ROLES:
         return jsonify({
-            "error": "Invalid input. Required: name, email, department, and valid role.",
+            "error": "Invalid input. Required: first_name & surname (or name), email, department, and valid role.",
             "allowed_roles": sorted(ALLOWED_ROLES),
         }), 400
 
@@ -172,7 +264,7 @@ def create_employee():
             new_id = cur.lastrowid
         conn.commit()
         log_audit("HR_ONBOARD_REQUEST", email, {"role": role, "department": department})
-        return jsonify({"id": new_id, "email": email, "status": "nieuw"}), 201
+        return jsonify({"id": new_id, "name": name, "email": email, "status": "nieuw"}), 201
     except pymysql.err.IntegrityError:
         return jsonify({"error": f"Employee {email} already exists"}), 409
     finally:

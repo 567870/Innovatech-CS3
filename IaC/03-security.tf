@@ -339,13 +339,13 @@ resource "aws_iam_group" "all_employees" {
   path = "/innovatech/"
 }
 
-resource "aws_iam_group" "developers" {
-  name = "ino-developers"
+resource "aws_iam_group" "engineering" {
+  name = "ino-engineering"
   path = "/innovatech/"
 }
 
-resource "aws_iam_group" "platform_admins" {
-  name = "ino-platform-admins"
+resource "aws_iam_group" "platform_engineering" {
+  name = "ino-platform-engineering"
   path = "/innovatech/"
 }
 
@@ -359,9 +359,19 @@ resource "aws_iam_group" "support" {
   path = "/innovatech/"
 }
 
-resource "aws_iam_group_policy" "developers_readonly" {
-  name  = "ino-developers-readonly-policy"
-  group = aws_iam_group.developers.name
+resource "aws_iam_group" "finance" {
+  name = "ino-finance"
+  path = "/innovatech/"
+}
+
+resource "aws_iam_group" "security" {
+  name = "ino-security"
+  path = "/innovatech/"
+}
+
+resource "aws_iam_group_policy" "engineering_readonly" {
+  name  = "ino-engineering-readonly-policy"
+  group = aws_iam_group.engineering.name
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -379,9 +389,9 @@ resource "aws_iam_group_policy" "developers_readonly" {
   })
 }
 
-resource "aws_iam_group_policy" "platform_admins_policy" {
-  name  = "ino-platform-admins-policy"
-  group = aws_iam_group.platform_admins.name
+resource "aws_iam_group_policy" "platform_engineering_policy" {
+  name  = "ino-platform-engineering-policy"
+  group = aws_iam_group.platform_engineering.name
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -395,6 +405,27 @@ resource "aws_iam_group_policy" "platform_admins_policy" {
         "cloudwatch:*",
         "iam:Get*",
         "iam:List*"
+      ]
+      Resource = "*"
+    }]
+  })
+}
+
+resource "aws_iam_group_policy" "security_readonly_policy" {
+  name  = "ino-security-readonly-policy"
+  group = aws_iam_group.security.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "ec2:Describe*",
+        "iam:Get*",
+        "iam:List*",
+        "logs:DescribeLogGroups",
+        "logs:GetLogEvents",
+        "cloudwatch:GetMetricData"
       ]
       Resource = "*"
     }]

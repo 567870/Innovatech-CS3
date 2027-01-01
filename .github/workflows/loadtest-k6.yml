@@ -65,13 +65,15 @@ jobs:
           echo ""
 
       - name: Run k6 (${{ github.event.inputs.test_type }})
-        env:
-          TARGET_URL: ${{ steps.target.outputs.url }}
         run: |
           mkdir -p loadtest-results
+          PORTAL_ADMIN_PASSWORD=$(aws ssm get-parameter --region eu-central-1 --name /innovatech/cs3/db_password --with-decryption --query "Parameter.Value" --output text)
+          export TARGET_URL="${{ steps.target.outputs.url }}"
+          export PORTAL_ADMIN_PASSWORD
           k6 run \
             --summary-export="loadtest-results/${{ github.event.inputs.test_type }}-summary.json" \
             "Loadtests/${{ github.event.inputs.test_type }}.js"
+          unset PORTAL_ADMIN_PASSWORD
 
       - name: Upload k6 results artifact
         if: always()

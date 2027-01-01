@@ -3,9 +3,11 @@
   "iam_path": "/innovatech/",
   "gdpr_retention_days": 30,
   "roles": {
-    "developers": ["ino-all-employees", "ino-developers"],
-    "platform-admins": ["ino-all-employees", "ino-platform-admins"],
-    "hr-staff": ["ino-all-employees", "ino-hr"],
-    "support": ["ino-all-employees", "ino-support"]
+    "software-engineer": ["ino-all-employees", "ino-engineering"],
+    "platform-engineer": ["ino-all-employees", "ino-platform-engineering"],
+    "hr-specialist": ["ino-all-employees", "ino-hr"],
+    "customer-support": ["ino-all-employees", "ino-support"],
+    "finance-ops": ["ino-all-employees", "ino-finance"],
+    "security-analyst": ["ino-all-employees", "ino-security"]
   }
 }

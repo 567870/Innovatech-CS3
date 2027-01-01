@@ -24,7 +24,7 @@ subjects:
     name: dev-readonly-user
     namespace: dev
   - kind: Group
-    name: ino-developers
+    name: ino-engineering
     apiGroup: rbac.authorization.k8s.io
 roleRef:
   kind: Role
