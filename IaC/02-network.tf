@@ -103,7 +103,7 @@ resource "aws_subnet" "private_mgmt" {
   }
 }
 
-# Tier 4: Air-Gapped Isolated Database (RDS MySQL 8.0)
+# Tier 4: Isolated Private Database Subnets (RDS MySQL 8.0)
 resource "aws_subnet" "private_db_1a" {
   vpc_id                  = aws_vpc.main.id
   cidr_block              = "10.0.30.0/24"

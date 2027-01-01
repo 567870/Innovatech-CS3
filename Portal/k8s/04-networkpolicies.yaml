@@ -62,7 +62,7 @@ spec:
           port: 5000
 ---
 # 3. Backend API: accept 5000 ONLY from hr-frontend & Monitoring-Server (10.0.20.0/24);
-#    allow egress ONLY to CoreDNS and Air-Gapped RDS Subnets (10.0.30.0/24, 10.0.31.0/24) on 3306
+#    allow egress ONLY to CoreDNS and Isolated Private RDS Subnets (10.0.30.0/24, 10.0.31.0/24) on 3306
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

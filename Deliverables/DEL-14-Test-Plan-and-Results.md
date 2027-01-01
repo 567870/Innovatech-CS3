@@ -6,9 +6,18 @@
 
 ---
 
-## 1. Test Scope & Methodology
+## 1. Context, Scope & Methodology
 
-This test plan validates functional correctness, Design-for-Failure resilience, and Flavor A performance/scalability against measurable criteria defined in `DEL-01` (`p(95) < 500ms`, `< 1%` error rate under normal baseline load, zero-downtime self-healing, and bottleneck identification under stress).
+Following the API contract (`DEL-12`) and the automated `k6` pipeline setup (`DEL-13`), building an infrastructure is not enough — we must **prove** under real load and simulated failure that it meets Innovatech's requirements (`p(95) < 500ms`, `< 1%` error rate under normal baseline load, zero-downtime self-healing, and bottleneck identification under stress). The flow below summarizes how `k6` traffic exercises the `k3s` HPA and Prometheus telemetry during these tests:
+
+```mermaid
+flowchart LR
+    K6["k6 on Private Runner"] -->|50 -> 300 VUs| ALB["main-alb"]
+    ALB --> FE["hr-frontend (2 pods)"]
+    FE --> API["hr-api (HPA: 2 -> 6 pods)"]
+    API --> RDS[("main-mysql-db")]
+    API -->|Metrics :30081| Prom["Prometheus"]
+```
 
 ---
 
@@ -55,3 +64,9 @@ This test plan validates functional correctness, Design-for-Failure resilience, 
 - **E2E Portal → `lifecycle.py` → AWS IAM → Ubuntu Workspace (`REQ-NCA-P3-01`–`03`):** Formal live test case provisioning a test Developer & HR user via the Portal UI and verifying role-based software isolation (`App 1` vs. `App 2`) on provisioned EC2 workspaces is pending.
 - **Node / RDS Failover Drill:** Pod-level self-healing is verified; full EC2 worker node stop/recovery and RDS reboot persistence drill remain to be recorded.
 - **GitHub Actions `workflow_dispatch` Artifact Run:** `baseline.js` and `stress.js` were executed directly on the AWS runner via SSM; triggering `.github/workflows/loadtest-k6.yml` via GitHub Actions UI to archive downloadable artifacts is pending.
+
+---
+
+## What Follows Next
+
+Having proven performance and pod self-healing here, `DEL-15` validates that the same platform actively blocks unauthorized lateral movement and enforces least-privilege RBAC, while `DEL-19` turns the `300`-VU bottleneck data into concrete optimization advice.

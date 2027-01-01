@@ -6,7 +6,9 @@
 
 ---
 
-## 1. Evidence-Based Performance Summary
+## 1. Context & Evidence-Based Performance Summary
+
+In `DEL-14`, we moved beyond functional testing to measure how the Innovatech HR Portal behaves under normal (`50` VUs) and extreme (`300` VUs) concurrent load. This final Flavor A advisory report connects those exact measurements to concrete architectural improvements, explaining *why* the bottleneck occurred and justifying future-oriented choices on ethical, intercultural, and sustainability grounds (full ADR comparison criteria are documented in `ARCHITECTURE-DECISIONS.md`).
 
 | Metric | Baseline (`50` VUs, `80s`) | Stress (`300` VUs, `140s`) | Target SLA |
 | :--- | :---: | :---: | :---: |
@@ -39,3 +41,9 @@ Under `300`-VU stress, `http_req_waiting` accounted for `367.68ms` of the `367.7
 - **Ethical (Data Privacy & Transparency):** HR records and audit logs contain employee PII. Enforcing Promtail label minimization (excluding `email`/`name` from indexed Loki labels), `720h` automatic log deletion, and 30-day IAM hard-offboarding protects employee privacy under GDPR. All prototype limitations (`X-Portal-Role` header auth) and AI-assisted development are disclosed transparently rather than overstated.
 - **Intercultural (EU Distributed Workforce):** Sendcloud operates across multiple European countries and time zones. Hosting in `eu-central-1` (Frankfurt) ensures EU data residency, while standardizing all API/lifecycle audit timestamps in **UTC ISO-8601** (`2027-01-01T11:00:00Z`) prevents cross-timezone ambiguity during incident or compliance audits.
 - **Sustainability (Green Cloud & FinOps):** Right-sizing `k3s` nodes (`t3.small`) and `Monitoring-Server` (`t3.micro`), enabling HPA scale-in (`minReplicas: 2`) when load drops, and using automated destroy/rebuild scripts avoid idle over-provisioned servers — lowering both carbon footprint and monthly cloud spend.
+
+---
+
+## Story Conclusion
+
+Together, `DEL-01` through `DEL-19` form one traceable lifecycle: requirements (`DEL-01`) drove a segmented cloud design (`DEL-02`–`DEL-03`), which enabled automated IAM/workspaces (`DEL-04`–`DEL-07`) and a containerized HR portal (`DEL-09`–`DEL-12`), all validated through live load, resilience, security, and cost evidence (`DEL-13`–`DEL-18`) culminating in this advisory.

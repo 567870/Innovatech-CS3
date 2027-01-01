@@ -25,6 +25,7 @@
 ## Persistent Tracking & Context Files
 
 - `AGENTS.md` — Master project instructions, official AD Learning Outcomes (`LO1`–`LO6`), audit rules, and safety guidelines.
+- `ARCHITECTURE-DECISIONS.md` — **Single source of truth** for the unified solution story, CS2→CS3 on-premise transition, consistent naming/diagrams, ADRs with comparison criteria, and planning steering log.
 - `PROJECT_STATE.md` — This file (current status, repo map, rebuild flow, next steps).
 - `LEARNING-OUTCOMES-TRACKER.md` — **Single source of truth for Learning Outcome mappings** (`DEL-01`–`DEL-20` → `LO1`–`LO6`), full 15-field Traceability Matrix, and Development-oriented Feedback Scale log. *(Per project decision, individual `DEL-XX.docx` files remain free of inline LO tags; all LO linking lives exclusively in `LEARNING-OUTCOMES-TRACKER.md`.)*
 - `REQUIREMENTS-TRACKER.md` — Verbatim `REQ-NCA-P3-01` through `REQ-NCA-P3-13` + Flavor A traceability table.
@@ -81,4 +82,9 @@ Everything permanent lives outside Terraform destroy scope:
 
 1. **Step 2 (Completed locally — apply on next rebuild/deploy):** Added 30-day GDPR retention (`limits_config.retention_period: 720h` + `compactor`) to Loki in `IaC/monitoring_setup.sh`, separated internal `hr-api` `/metrics` onto Nginx `:8081` / NodePort `30081` (`monitoring_sg` only), and added Prometheus scrape job `hr-api`.
 2. **Step 3 (Live Verified — Phase 3 Complete):** `DEL-12-API-Documentation.md`, `Loadtests/` (`baseline.js`, `stress.js`), and `.github/workflows/loadtest-k6.yml` deployed & verified live (`k6` 50-VU baseline passed: `100%` checks, `p(95)=22.07ms`, `0.00%` errors, `107.71 req/s`, `hr-api` Prometheus target `up`, HPA scaled `2 → 5` pods).
-3. **Step 4C (Final Step — `DEL-20`):** Complete AD Individual Reflection (`LO6`: SMART long-term goals, Intervision feedback log, iteration progression), audit Git repository for secret-free export, and prepare final defense presentation.
+3. **MS3 Teacher Feedback Action Items (Before Post-Holiday LU1/LU2 Demo):**
+   - Fix diagram vs. table naming/cluster-layout mismatches and replace `"air-gapped"` DB terminology with `"isolated private subnet"`.
+   - Explain why CS2 on-premise was omitted in CS3 (or re-integrate it).
+   - Ensure `DEL-08` and **Proftaak** contribution are included in the submitted portfolio, add narrative coherence (Toegankelijkheid), process diagrams, comparison criteria, and planning-steering evidence.
+   - Prepare live demo & oral defense for LU1 and LU2 (including *"how does the portal know who the user is?"*).
+4. **Step 4C (Final Step — `DEL-20`):** Complete AD Individual Reflection (`LO6`) + Presentation when ready.

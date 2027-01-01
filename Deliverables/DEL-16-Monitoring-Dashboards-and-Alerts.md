@@ -6,7 +6,9 @@
 
 ---
 
-## 1. Architecture & Data Collection
+## 1. Context, Architecture & Data Collection
+
+During the `DEL-14` load tests and `DEL-15` security checks, we relied on live telemetry to observe HPA scaling and `/metrics` isolation. This document formalizes that observability stack on `Monitoring-Server` (`10.0.20.235`), explaining how infrastructure metrics, application metrics, and GDPR-compliant logs flow into unified Prometheus alert rules and Grafana dashboards.
 
 1. **Infrastructure Telemetry:** Prometheus scrapes `localhost:9090`, `localhost:9100` (`monitoring-node`), and auto-discovers all running EC2 instances tagged `Component=k3s` via `ec2_sd_configs` (`k3s-nodes:9100`).
 2. **Application Telemetry (`hr-api`):** Flask exposes `/metrics` (`hr_api_requests_total`, `hr_api_request_duration_seconds`). Nginx proxies `/metrics` **only** on internal port `:8081` (`NodePort 30081`), restricted by `k3s_nodes_sg` to `monitoring_sg`.
@@ -33,3 +35,9 @@ The exportable Grafana dashboard JSON is committed at `Monitoring/innovatech-cs3
 2. **HR API Latency p95 (seconds)** (`Prometheus`)
 3. **k3s Nodes CPU Utilization (%)** (`Prometheus`)
 4. **HR Portal Audit & Error Logs** (`Loki`, `{namespace="hr-portal", app="hr-api"} | json`)
+
+---
+
+## What Follows Next
+
+Observability tracks technical health, but sustainable operations also require financial visibility. `DEL-17` analyzes the real 30-day AWS Cost Explorer spend behind these exact resources.

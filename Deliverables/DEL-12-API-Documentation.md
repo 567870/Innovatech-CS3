@@ -7,6 +7,21 @@
 
 ---
 
+## Context & Story Connection
+
+In `DEL-09` through `DEL-11`, we containerized the 3-tier HR Self-Service Portal, deployed it onto Multi-AZ `k3s` (`k3s-Server`, `k3s-Agent-1a`, `k3s-Agent-1b`), and wired structured logging to Loki. For that portal to integrate reliably with both the frontend UI and the automated `k6` load-testing suite (`DEL-13`), its HTTP contract must be unambiguous. This document defines every endpoint, authentication header, schema, and audit log emitted by `Portal/api/app.py`.
+
+```mermaid
+flowchart LR
+    Client["HR Browser / k6"] -->|HTTP :80| ALB["main-alb"]
+    ALB -->|NodePort :30080| Nginx["hr-frontend (Nginx :8080)"]
+    Nginx -->|/health & /api/*| API["hr-api (Flask :5000)"]
+    API -->|TCP :3306| DB[("main-mysql-db (RDS)")]
+    Prom["Prometheus (Monitoring-Server)"] -->|Internal :30081/metrics| Nginx
+```
+
+---
+
 ## 1. Authentication & Authorization Model (RBAC)
 
 > **Security Disclosure (Prototype vs. Production):**  
@@ -208,3 +223,9 @@ Every mutating endpoint writes a single-line JSON log to `stdout`:
 ```
 
 Promtail (`Portal/k8s/06-promtail.yaml`) extracts **only** `action` and `actor_role` as Loki labels; `actor_email` and `target_employee` remain inside the JSON body to enforce GDPR label minimization.
+
+---
+
+## What Follows Next
+
+With the API contract and audit format locked down here, `DEL-13` (`Loadtests/`) uses these exact endpoints (`/`, `/health`, `GET /api/employees`, and unauthenticated `403` checks) to benchmark baseline and breaking-point performance.

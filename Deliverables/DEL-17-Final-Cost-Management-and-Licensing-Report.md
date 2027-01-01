@@ -6,9 +6,9 @@
 
 ---
 
-## 1. Actual AWS Cost Breakdown (30-Day Lab Period: `2026-12-02` – `2027-01-01`)
+## 1. Context & Actual AWS Cost Breakdown (`2026-12-02` – `2027-01-01`)
 
-Retrieved directly from AWS Cost Explorer (`UnblendedCost` grouped by `SERVICE`):
+Every architectural choice documented in `ARCHITECTURE-DECISIONS.md` (such as choosing `k3s` over EKS and self-hosted Loki over CloudWatch Logs) was driven by FinOps constraints. This report validates those decisions against **real 30-day AWS Cost Explorer billing data** (`UnblendedCost` grouped by `SERVICE`) and evaluates licensing implications at Sendcloud production scale:
 
 | AWS Service | 30-Day Actual Spend (USD) | Share of Total | Primary Cost Driver |
 | :--- | :---: | :---: | :--- |
@@ -46,3 +46,9 @@ At Sendcloud production scale (~650 employees, Multi-AZ HA, RDS Proxy, OIDC/Keyc
   1. **1-Year Compute Savings Plan / Reserved Instances** for baseline `k3s` nodes and RDS (`~30–40%` savings vs. On-Demand).
   2. **Schedule Non-Prod Environments:** Stop dev/staging EC2/workspaces outside office hours (08:00–18:00 Mon–Fri) for `~65%` compute reduction.
   3. **VPC Endpoints (S3/SSM)** in production to reduce NAT Gateway data-processing fees.
+
+---
+
+## What Follows Next
+
+Having verified cost governance here, `DEL-18` provides the day-to-day operational runbooks (including the FinOps Destroy/Rebuild procedure) needed to operate the platform reliably.

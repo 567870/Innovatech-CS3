@@ -38,7 +38,7 @@ def log_audit(action: str, target_email: str, details: dict) -> None:
 
 
 def get_db_connection():
-    """Open a short-lived MySQL 8.0 connection to air-gapped RDS (labdb)."""
+    """Open a short-lived MySQL 8.0 connection to RDS (labdb) in isolated private DB subnets."""
     return pymysql.connect(
         host=os.environ.get("DB_HOST", "db.innovatech.internal"),
         port=int(os.environ.get("DB_PORT", "3306")),

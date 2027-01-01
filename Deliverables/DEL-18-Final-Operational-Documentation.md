@@ -5,7 +5,9 @@
 
 ---
 
-## 1. Verified System Architecture Overview
+## 1. Context & Verified System Architecture
+
+This document translates the verified infrastructure (`DEL-01`–`DEL-17`) into actionable procedures for `ino-platform-admins` and `ino-support`, ensuring that any engineer can troubleshoot outages, run lifecycle syncs safely, or rebuild the entire AWS environment from scratch.
 
 - **Ingress:** Public `main-alb` (`HTTP:80`) → `k3s` Worker Nodes (`NodePort 30080`) → `hr-frontend` (Nginx `1.27-alpine`, `:8080`, non-root) → `hr-api` (Flask + Gunicorn, `:5000`, non-root `uid 10001`) → RDS MySQL 8.0 (`db.innovatech.internal:3306`, `labdb`).
 - **Lifecycle & Workspaces:** `Scripts/lifecycle.py` reconciles RDS `employees` with AWS IAM Groups (`ino-*`) and Terraform/Ansible Ubuntu 24.04 workspaces (`Scripts/workspaces/`).
@@ -51,3 +53,9 @@
 - **Zero-SSH Access:** Connect to all EC2 instances strictly via AWS SSM Session Manager; SSH port `22` is closed on all Security Groups.
 - **Automated Patching:** `Innovatech-Automated-MultiNode-OS-Patching` (`IaC/09-cicd-and-patching.tf`) runs every Sunday at `03:00 UTC` across `PatchGroup=Innovatech-Fleet`.
 - **Backup & Retention:** Loki retains logs for `720h` (30 days); `lifecycle.py` hard-deletes IAM users `30` days after `offboarded_at`.
+
+---
+
+## What Follows Next
+
+With daily operations documented here, `DEL-19` synthesizes the Flavor A performance measurements (`DEL-14`) into strategic, future-oriented optimization advice for Innovatech management.
