@@ -474,7 +474,7 @@ resource "aws_iam_role_policy" "k3s_lifecycle_iam" {
           "arn:aws:iam::*:user/innovatech/*",
           "arn:aws:iam::*:group/innovatech/*"
         ]
-      }
+      },
       {
         Effect = "Allow"
         Action = [
