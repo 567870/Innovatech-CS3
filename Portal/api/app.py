@@ -407,7 +407,7 @@ git -c safe.directory=$REPO -C $REPO fetch origin main
 git -c safe.directory=$REPO -C $REPO reset --hard origin/main
 cd $REPO
 DB_PASSWORD=$(aws ssm get-parameter --region eu-central-1 --name /innovatech/cs3/db_password --with-decryption --query Parameter.Value --output text)
-WORKSPACE_SUBNET_ID=$(aws ec2 describe-subnets --region eu-central-1 --filters "Name=tag:Name,Values=Private-Web-1a" --query "Subnets[0].SubnetId" --output text)
+WORKSPACE_SUBNET_ID=$(aws ec2 describe-subnets --region eu-central-1 --filters "Name=cidr-block,Values=10.0.10.0/24" --query "Subnets[0].SubnetId" --output text)
 WORKSPACE_SG_ID=$(aws ec2 describe-security-groups --region eu-central-1 --filters "Name=tag:Name,Values=sg-workspaces" --query "SecurityGroups[0].GroupId" --output text)
 export DB_PASSWORD WORKSPACE_SUBNET_ID WORKSPACE_SG_ID
 export WORKSPACE_INSTANCE_PROFILE="cs3-workspace-profile"
