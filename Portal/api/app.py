@@ -398,7 +398,11 @@ def run_lifecycle_sync():
     runner_id = runners[0]["Instances"][0]["InstanceId"]
 
     remote_script = """set -eu
-REPO=/opt/actions-runner/_work/Innovatech-CS3/Innovatech-CS3
+REPO=/opt/innovatech-cs3
+if [ ! -d "$REPO/.git" ]; then
+  rm -rf "$REPO"
+  git clone https://github.com/567870/Innovatech-CS3.git "$REPO"
+fi
 git -c safe.directory=$REPO -C $REPO fetch origin main
 git -c safe.directory=$REPO -C $REPO reset --hard origin/main
 cd $REPO
