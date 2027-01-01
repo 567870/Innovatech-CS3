@@ -4,6 +4,13 @@ set -euo pipefail
 exec > >(tee -a /var/log/runner-bootstrap.log) 2>&1
 echo "[$(date -u)] Starting Innovatech CS3 Self-Hosted Runner bootstrap..."
 
+# 1GB Swap to prevent OOM on t3.micro during Terraform/Docker builds
+fallocate -l 1G /swapfile
+chmod 600 /swapfile
+mkswap /swapfile
+swapon /swapfile
+echo '/swapfile none swap sw 0 0' | tee -a /etc/fstab
+
 GH_OWNER="567870"
 GH_REPO="Innovatech-CS3"
 AWS_REGION="eu-central-1"
