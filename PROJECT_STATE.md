@@ -15,7 +15,7 @@
 | **Phase 2** | Employee Lifecycle (`lifecycle.py`) & Digital Workspaces | `DEL-04` – `DEL-08` | Complete (`.docx` files in `Deliverables/`, scripts in `Scripts/`) |
 | **Phase 3 (Days 7–8)** | 3-Tier HR Portal, `k3s` Manifests, Zero Trust, RBAC, Promtail -> Loki | `DEL-09` – `DEL-11` | `.docx` files in `Deliverables/` & live manifests in `Portal/` |
 | **Phase 3 (Day 8)** | API Documentation | `DEL-12` | **Documented in Repo** (`Deliverables/DEL-12-API-Documentation.md`) |
-| **Phase 3 (Day 9)** | Flavor A: Automated Performance & Load Testing Suite (`k6`) + CI/CD + Baseline Telemetry | `DEL-13` | **Implemented Locally** (`Loadtests/` & `loadtest-k6.yml` created; live baseline run pending) |
+| **Phase 3 (Day 9)** | Flavor A: Automated Performance & Load Testing Suite (`k6`) + CI/CD + Baseline Telemetry | `DEL-13` | **Live Verified (`baseline.js`)** (`p(95)=22.07ms`, `0.00%` errors, `107.7 req/s`, HPA `2→5` pods) |
 | **Phase 4 (Week 4)** | Full Breaking-Point Stress Tests, Failure Drills, Security/Monitoring/Cost Reports, Runbooks, Flavor A Advisory, Final Reflection | `DEL-14` – `DEL-20` | **Not Started** (scheduled for Week 4) |
 
 ---
@@ -78,5 +78,5 @@ Everything permanent lives outside Terraform destroy scope:
 ## Immediate Next Steps
 
 1. **Step 2 (Completed locally — apply on next rebuild/deploy):** Added 30-day GDPR retention (`limits_config.retention_period: 720h` + `compactor`) to Loki in `IaC/monitoring_setup.sh`, separated internal `hr-api` `/metrics` onto Nginx `:8081` / NodePort `30081` (`monitoring_sg` only), and added Prometheus scrape job `hr-api`.
-2. **Step 3 (Created locally — live run pending):** Created `Deliverables/DEL-12-API-Documentation.md`, `Loadtests/` (`baseline.js`, `stress.js`, `README.md`), and `.github/workflows/loadtest-k6.yml`. Next: refresh AWS credentials, push to Git, ensure AWS environment is running, deploy updated `k3s`/monitoring config, and run live baseline `k6` test.
-3. **Step 4 (Phase 4 — `DEL-14` – `DEL-20`):** Run functional, Design-for-Failure, denied-access security, and breaking-point stress tests; finalize Grafana dashboards/alerts, Cost & Licensing report, Operational Runbooks, Flavor A Advisory report, and AD Individual Reflection + Presentation.
+2. **Step 3 (Live Verified — Phase 3 Complete):** `DEL-12-API-Documentation.md`, `Loadtests/` (`baseline.js`, `stress.js`), and `.github/workflows/loadtest-k6.yml` deployed & verified live (`k6` 50-VU baseline passed: `100%` checks, `p(95)=22.07ms`, `0.00%` errors, `107.71 req/s`, `hr-api` Prometheus target `up`, HPA scaled `2 → 5` pods).
+3. **Step 4 (Next Up — Phase 4 `DEL-14` – `DEL-20`):** Run `stress.js` breaking-point test, functional E2E & Design-for-Failure drills, denied-access security tests (`DEL-14`, `DEL-15`), Grafana dashboards/alerts (`DEL-16`), Cost & Licensing report (`DEL-17`), Operational Runbooks (`DEL-18`), Flavor A Advisory (`DEL-19`), and AD Individual Reflection + Presentation (`DEL-20`).
