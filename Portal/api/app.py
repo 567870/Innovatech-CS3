@@ -435,7 +435,7 @@ unset DB_PASSWORD
     }), 200
 
 
-# Auto-initialize schema on startup when DB_PASSWORD is available
+# Auto-initialize schema on startup when DB_PASSWORD is available (v2)
 if os.environ.get("DB_PASSWORD"):
     try:
         init_schema()
