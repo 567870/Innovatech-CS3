@@ -565,7 +565,9 @@
 
       box.innerHTML = `
         <div style="font-size:13px;font-weight:700;margin-bottom:8px;color:${dryRun ? "#1d4ed8" : "#15803d"};">
-          ${dryRun ? "Dry Run Preview (No AWS Changes Made)" : "Live Sync Completed"}
+          ${dryRun
+            ? "Dry Run Preview (No AWS Changes Made)"
+            : "Live Sync Dispatched (Creating IAM Users & Ubuntu EC2 Workspaces — auto-refreshing in 60s...)"}
         </div>
         <div class="table-wrap">
           <table>
@@ -576,6 +578,7 @@
 
       if (!dryRun) {
         loadEmployees();
+        setTimeout(loadEmployees, 60000);
       }
     }
 

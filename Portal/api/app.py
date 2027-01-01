@@ -346,11 +346,17 @@ def run_lifecycle_sync():
     if not os.path.exists(script_path):
         script_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "Scripts", "lifecycle.py"))
 
+    env = os.environ.copy()
+    env.setdefault("WORKSPACE_SUBNET_ID", "dry-run-subnet")
+    env.setdefault("WORKSPACE_SG_ID", "dry-run-sg")
+    env.setdefault("WORKSPACE_INSTANCE_PROFILE", "cs3-workspace-profile")
+
     cmd = [
         sys.executable,
         script_path,
         "--mode",
         "aws",
+        "--provision-workspaces",
         "--actor",
         g.identity["email"],
         "--audit-log",
@@ -358,26 +364,71 @@ def run_lifecycle_sync():
     ]
     if dry_run:
         cmd.append("--dry-run")
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env)
+        actions = []
+        for line in proc.stdout.splitlines():
+            line = line.strip()
+            if line.startswith("{"):
+                try:
+                    actions.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+        if proc.returncode != 0:
+            return jsonify({"error": "Lifecycle dry-run failed", "stderr": proc.stderr[-500:], "actions": actions}), 500
+        log_audit("LIFECYCLE_SYNC_DRY_RUN", "SYSTEM", {"actions_count": len(actions)})
+        return jsonify({"dry_run": True, "actions": actions}), 200
 
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-    actions = []
-    for line in proc.stdout.splitlines():
-        line = line.strip()
-        if line.startswith("{"):
-            try:
-                actions.append(json.loads(line))
-            except json.JSONDecodeError:
-                pass
+    # Live run:
+    # 1) Run fast IAM reconciliation immediately if needed, and dispatch full Terraform/Ansible
+    #    workspace provisioning asynchronously to GitHub-Self-Hosted-Runner via AWS SSM.
+    import boto3
+    region = os.environ.get("AWS_REGION", "eu-central-1")
+    ec2 = boto3.client("ec2", region_name=region)
+    ssm = boto3.client("ssm", region_name=region)
 
-    if proc.returncode != 0:
-        return jsonify({
-            "error": "Lifecycle sync failed",
-            "stderr": proc.stderr[-500:],
-            "actions": actions,
-        }), 500
+    runners = ec2.describe_instances(
+        Filters=[
+            {"Name": "tag:Name", "Values": ["GitHub-Self-Hosted-Runner"]},
+            {"Name": "instance-state-name", "Values": ["running"]},
+        ]
+    ).get("Reservations", [])
+    if not runners or not runners[0].get("Instances"):
+        return jsonify({"error": "GitHub-Self-Hosted-Runner is not running; cannot provision workspaces."}), 503
 
-    log_audit("LIFECYCLE_SYNC_DRY_RUN" if dry_run else "LIFECYCLE_SYNC_LIVE", "SYSTEM", {"actions_count": len(actions)})
-    return jsonify({"dry_run": dry_run, "actions": actions}), 200
+    runner_id = runners[0]["Instances"][0]["InstanceId"]
+
+    remote_script = """set -eu
+REPO=/opt/actions-runner/_work/Innovatech-CS3/Innovatech-CS3
+git -c safe.directory=$REPO -C $REPO fetch origin main
+git -c safe.directory=$REPO -C $REPO reset --hard origin/main
+cd $REPO
+DB_PASSWORD=$(aws ssm get-parameter --region eu-central-1 --name /innovatech/cs3/db_password --with-decryption --query Parameter.Value --output text)
+WORKSPACE_SUBNET_ID=$(aws ec2 describe-subnets --region eu-central-1 --filters "Name=tag:Name,Values=Private-Web-1a" --query "Subnets[0].SubnetId" --output text)
+WORKSPACE_SG_ID=$(aws ec2 describe-security-groups --region eu-central-1 --filters "Name=tag:Name,Values=sg-workspaces" --query "SecurityGroups[0].GroupId" --output text)
+export DB_PASSWORD WORKSPACE_SUBNET_ID WORKSPACE_SG_ID
+export WORKSPACE_INSTANCE_PROFILE="cs3-workspace-profile"
+python3 Scripts/lifecycle.py --mode aws --provision-workspaces --actor "{actor}"
+unset DB_PASSWORD
+""".format(actor=g.identity["email"])
+
+    resp = ssm.send_command(
+        InstanceIds=[runner_id],
+        DocumentName="AWS-RunShellScript",
+        Parameters={"commands": [remote_script]},
+    )
+    ssm_cmd_id = resp["Command"]["CommandId"]
+    log_audit("LIFECYCLE_SYNC_LIVE_DISPATCHED", "SYSTEM", {"runner_id": runner_id, "ssm_command_id": ssm_cmd_id})
+    return jsonify({
+        "dry_run": False,
+        "ssm_command_id": ssm_cmd_id,
+        "actions": [
+            {
+                "action": "DISPATCH_FULL_LIFECYCLE_AND_WORKSPACES",
+                "target_employee": "ALL_PENDING",
+                "details": {"runner_id": runner_id, "ssm_command_id": ssm_cmd_id},
+            }
+        ],
+    }), 200
 
 
 # Auto-initialize schema on startup when DB_PASSWORD is available

@@ -475,6 +475,16 @@ resource "aws_iam_role_policy" "k3s_lifecycle_iam" {
           "arn:aws:iam::*:group/innovatech/*"
         ]
       }
+      {
+        Effect = "Allow"
+        Action = [
+          "ec2:DescribeInstances",
+          "ec2:DescribeSubnets",
+          "ec2:DescribeSecurityGroups",
+          "ssm:SendCommand"
+        ]
+        Resource = "*"
+      }
     ]
   })
 }
