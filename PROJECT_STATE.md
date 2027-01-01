@@ -1,23 +1,31 @@
-cd ~/Projects/Innovatech-CS3
-
-cat << 'EOF' > PROJECT_STATE.md
 # Innovatech CS3 — Project State & Handoff
 
-**Last Updated:** 2026-12-11 (Week 3, Day 9)
+**Last Updated:** 2027-01-01 (Step 3 — `DEL-12` API Docs & `DEL-13` `k6` Suite Created Locally)
 **AWS Region:** `eu-central-1` (Frankfurt)
 **Local Environment:** macOS (`zsh`) at `~/Projects/Innovatech-CS3`
+**Academic Track:** Fontys HBO-ICT MA-NCA — Associate Degree (AD) | **Flavor A:** Infrastructure Performance Engineer
 
 ---
 
 ## Current Status Summary
 
-| Phase | Scope | Deliverables | Status |
+| Phase | Scope | Deliverables | Plan / Repo Status |
 | :--- | :--- | :--- | :--- |
-| **Phase 1** | AWS Foundation, VPC, Multi-AZ `k3s`, KMS RDS, Monitoring, Runner | `DEL-01` – `DEL-03` | Complete |
-| **Phase 2** | Employee Lifecycle (`lifecycle.py`) & Digital Workspaces | `DEL-04` – `DEL-08` | Complete (Google Doc saved) |
-| **Phase 3 (Days 7–8)** | 3-Tier HR Portal, `k3s` Manifests, Zero Trust, RBAC, Promtail -> Loki, API Docs | `DEL-09` – `DEL-12` | Live verified & drafted in Google Doc (paste screenshots `SS-01` – `SS-06`) |
-| **Phase 3 (Day 9)** | Flavor A: Automated Performance & Load Testing Suite (`k6`) + CI/CD + Baseline Telemetry | `DEL-13` | **Next Up** |
-| **Phase 4 (Week 4)** | Full Breaking-Point Stress Tests, Failure Drills, Security/Monitoring/Cost Reports, Runbooks, Flavor A Advisory | `DEL-14` – `DEL-20` | Protected for Week 4 (do not start early) |
+| **Phase 1** | AWS Foundation, VPC, Multi-AZ `k3s`, KMS RDS, Monitoring, Runner | `DEL-01` – `DEL-03` | Complete (`.docx` files in `Deliverables/`, IaC in `IaC/`) |
+| **Phase 2** | Employee Lifecycle (`lifecycle.py`) & Digital Workspaces | `DEL-04` – `DEL-08` | Complete (`.docx` files in `Deliverables/`, scripts in `Scripts/`) |
+| **Phase 3 (Days 7–8)** | 3-Tier HR Portal, `k3s` Manifests, Zero Trust, RBAC, Promtail -> Loki | `DEL-09` – `DEL-11` | `.docx` files in `Deliverables/` & live manifests in `Portal/` |
+| **Phase 3 (Day 8)** | API Documentation | `DEL-12` | **Documented in Repo** (`Deliverables/DEL-12-API-Documentation.md`) |
+| **Phase 3 (Day 9)** | Flavor A: Automated Performance & Load Testing Suite (`k6`) + CI/CD + Baseline Telemetry | `DEL-13` | **Implemented Locally** (`Loadtests/` & `loadtest-k6.yml` created; live baseline run pending) |
+| **Phase 4 (Week 4)** | Full Breaking-Point Stress Tests, Failure Drills, Security/Monitoring/Cost Reports, Runbooks, Flavor A Advisory, Final Reflection | `DEL-14` – `DEL-20` | **Not Started** (scheduled for Week 4) |
+
+---
+
+## Persistent Tracking & Context Files
+
+- `AGENTS.md` — Master project instructions, official AD Learning Outcomes (`LO1`–`LO6`), audit rules, and safety guidelines.
+- `PROJECT_STATE.md` — This file (current status, repo map, rebuild flow, next steps).
+- `LEARNING-OUTCOMES-TRACKER.md` — **Single source of truth for Learning Outcome mappings** (`DEL-01`–`DEL-20` → `LO1`–`LO6`), full 15-field Traceability Matrix, and Development-oriented Feedback Scale log. *(Per project decision, individual `DEL-XX.docx` files remain free of inline LO tags; all LO linking lives exclusively in `LEARNING-OUTCOMES-TRACKER.md`.)*
+- `REQUIREMENTS-TRACKER.md` — Verbatim `REQ-NCA-P3-01` through `REQ-NCA-P3-13` + Flavor A traceability table.
 
 ---
 
@@ -26,11 +34,13 @@ cat << 'EOF' > PROJECT_STATE.md
 - `IaC/` — Terraform (`00-providers.tf` – `11-budget.tf`, `monitoring_setup.sh`, `runner_setup.sh`, `03-security.tf` with least-privilege `cs3-k3s-read-db-password`).
 - `Scripts/` — Phase 2 Lifecycle engine (`lifecycle.py`, `role_matrix.json`) and Digital Workspaces (`workspaces/` + Ansible baseline).
 - `Portal/` — Phase 3 3-tier HR Self-Service Portal:
-  - `Portal/api/` — Non-root Flask + PyMySQL API (`/health`, `/metrics`, server-side `X-Portal-Role` RBAC, UTC JSON audit logs).
-  - `Portal/frontend/` — Non-root Nginx 1.27.5 reverse proxy (`:8080`) + Vanilla HTML/JS UI.
+  - `Portal/api/` — Non-root Flask + PyMySQL API (`/health`, `/metrics`, server-side `X-Portal-Role` RBAC prototype, UTC JSON audit logs). Schema aligned with `Scripts/lifecycle.py` (`name`/`email` `VARCHAR(255)`, `department`/`workspace_id` `VARCHAR(100)`).
+  - `Portal/frontend/` — Non-root Nginx 1.27-alpine reverse proxy (`:8080`) + Vanilla HTML/JS UI.
   - `Portal/k8s/` — `00-namespaces.yaml`, `01-api.yaml`, `02-frontend.yaml`, `03-hpa.yaml` (2–6 pods @ 75% CPU), `04-networkpolicies.yaml` (default-deny + Zero Trust), `05-rbac-dev.yaml` (`dev-readonly-user`), `06-promtail.yaml` (DaemonSet shipping logs to `monitoring.innovatech.internal:3100`).
-- `.github/workflows/` — `build-portal-images.yml` (native `amd64` GHCR builds) and `deploy-portal.yml` (1-click repeatable SSM CD pulling `DB_PASSWORD` from SSM Parameter Store).
-- `Loadtests/` — Upcoming for `DEL-13` (`k6` baseline + stress scripts + `.github/workflows/loadtest-k6.yml`).
+- `.github/workflows/` — `cs3-ci.yml` (`actions/checkout@v4`), `build-portal-images.yml` (native `amd64` GHCR builds), and `deploy-portal.yml` (1-click repeatable SSM CD pulling `DB_PASSWORD` from SSM Parameter Store).
+- `Deliverables/` — Official Excel tracker (`CS3 Project Plan & Deliverable Tracker - Innovatech (Sendcloud).xlsx`), `DEL-01` – `DEL-11` `.docx` files, and `Diagrams/`.
+- `Opdracht/` — Official Fontys assignment, business context, requirements, and Flavor A documents.
+- `Loadtests/` — Flavor A `k6` suite (`baseline.js`, `stress.js`, `README.md`) wired to `.github/workflows/loadtest-k6.yml`.
 
 ---
 
@@ -56,13 +66,17 @@ Everything permanent lives outside Terraform destroy scope:
 
 ---
 
+## Known Security & Technical Notes (From Read-Only Audit)
+
+- **Prototype Auth (`REQ-NCA-P3-10`):** `Portal/api/app.py` currently trusts client-supplied `X-Portal-Role` / `X-Portal-Email` headers (no OIDC/JWT validation yet). Must be documented explicitly as an MVP prototype limitation or mitigated.
+- **Runner IAM Role:** `github-runner-role` in `IaC/03-security.tf` currently attaches `AdministratorAccess` (broader than least privilege).
+- **TLS/HTTPS:** `alb_sg` opens TCP `443`, while `aws_lb_listener` in `IaC/06-k3s-cluster.tf` serves HTTP on port `80` only.
+- **Local Secret Hygiene:** `IaC/terraform.tfvars` is gitignored and untracked; never commit or expose its values.
+
+---
+
 ## Immediate Next Steps
 
-1. Paste screenshots `SS-01` – `SS-06` into the Phase 3 Google Doc (before tearing down AWS, or right after next rebuild).
-2. Add 30-day GDPR retention (`limits_config.retention_period: 720h` + compactor) to Loki in `IaC/monitoring_setup.sh` so IaC matches `DEL-11`.
-3. Complete **DEL-13 (`W3-D9-T1` – `W3-D9-T3`)**: create `Loadtests/` (`k6` baseline 50 VUs with `p(95) < 500ms` & `< 1%` errors + stress ramp), wire `.github/workflows/loadtest-k6.yml`, run baseline with Grafana telemetry, and append `DEL-13` to close Phase 3 at 100%.
-EOF
-
-git add PROJECT_STATE.md
-git commit -m "docs: update PROJECT_STATE.md to reflect Phase 3 DEL-09 to DEL-12 completion and rebuild flow"
-git push
+1. **Step 2 (Completed locally — apply on next rebuild/deploy):** Added 30-day GDPR retention (`limits_config.retention_period: 720h` + `compactor`) to Loki in `IaC/monitoring_setup.sh`, separated internal `hr-api` `/metrics` onto Nginx `:8081` / NodePort `30081` (`monitoring_sg` only), and added Prometheus scrape job `hr-api`.
+2. **Step 3 (Created locally — live run pending):** Created `Deliverables/DEL-12-API-Documentation.md`, `Loadtests/` (`baseline.js`, `stress.js`, `README.md`), and `.github/workflows/loadtest-k6.yml`. Next: refresh AWS credentials, push to Git, ensure AWS environment is running, deploy updated `k3s`/monitoring config, and run live baseline `k6` test.
+3. **Step 4 (Phase 4 — `DEL-14` – `DEL-20`):** Run functional, Design-for-Failure, denied-access security, and breaking-point stress tests; finalize Grafana dashboards/alerts, Cost & Licensing report, Operational Runbooks, Flavor A Advisory report, and AD Individual Reflection + Presentation.

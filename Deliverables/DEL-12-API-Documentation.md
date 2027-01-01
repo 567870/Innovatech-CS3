@@ -1,0 +1,210 @@
+# DEL-12 — HR Self-Service Portal API Documentation
+
+**Project:** Innovatech-CS3 (`CS3-MA-NCA`)  
+**Component:** `Portal/api/app.py` (Flask + PyMySQL + Prometheus Client)  
+**Base URL (via ALB):** `http://<main-alb-dns>` (internal Nginx reverse proxy on `:8080` → `http://hr-api:5000`)  
+**Internal Metrics URL (Monitoring Subnet Only):** `http://k3s.innovatech.internal:30081/metrics` (`Nginx :8081` → `hr-api:5000/metrics`)  
+
+---
+
+## 1. Authentication & Authorization Model (RBAC)
+
+> **Security Disclosure (Prototype vs. Production):**  
+> In the current MVP implementation (`Portal/api/app.py`), authorization is enforced **server-side** using HTTP request headers (`X-Portal-Role` and `X-Portal-Email`). Because there is no signed JWT/OIDC token verification yet, **these headers are client-supplied and must be treated as a prototype control only** (not production-grade authentication). In production, an OIDC/OAuth2 reverse proxy (e.g., Keycloak or AWS IAM Identity Center) must validate the user token and inject verified identity headers.
+
+| Header | Required For | Allowed Values | Behavior |
+| :--- | :--- | :--- | :--- |
+| `X-Portal-Role` | `/api/employees*` | `hr-admin`, `admin`, `employee` | `hr-admin` / `admin` can list all employees, create, update, and offboard. `employee` can only read their own record. Any other/missing value returns `403 Forbidden`. |
+| `X-Portal-Email` | `GET /api/employees` when `X-Portal-Role: employee`; optional for audit logging | Valid employee email (case-insensitive) | Used to filter `WHERE email = %s` for self-service view and recorded as `actor_email` in UTC JSON audit logs. |
+
+---
+
+## 2. Allowed Domain Values
+
+- **Allowed `role` values** (aligned with `Scripts/role_matrix.json`):
+  - `developers`
+  - `platform-admins`
+  - `hr-staff`
+  - `support`
+- **Lifecycle `status` values** (managed across Portal & `Scripts/lifecycle.py`):
+  - `nieuw` (set on `POST /api/employees`)
+  - `actief` (set by `lifecycle.py` after IAM/workspace provisioning)
+  - `vertrekt` (set on `POST /api/employees/<id>/offboard`)
+  - `uit_dienst` (set by `lifecycle.py` after soft offboarding)
+
+---
+
+## 3. Endpoints Reference
+
+### 3.1 Health Check — `GET /health`
+Verifies Flask API availability and live connectivity to RDS MySQL (`SELECT 1`). Used by ALB target group health checks and Kubernetes readiness/liveness probes.
+
+- **Auth required:** None
+- **Responses:**
+  - `200 OK`
+    ```json
+    {
+      "status": "ok",
+      "database": "connected"
+    }
+    ```
+  - `503 Service Unavailable`
+    ```json
+    {
+      "status": "degraded",
+      "error": "<database error message>"
+    }
+    ```
+
+---
+
+### 3.2 Prometheus Metrics — `GET /metrics`
+Exposes Prometheus metrics (`hr_api_requests_total`, `hr_api_request_duration_seconds`).
+
+- **Public Access (`:8080` / ALB):** **Blocked** (not proxied on `:8080`).
+- **Internal Access (`:8081` / NodePort `30081`):** Allowed strictly from `monitoring_sg` (`10.0.20.0/24`).
+- **Response:** `200 OK` (`text/plain; version=0.0.4; charset=utf-8`).
+
+---
+
+### 3.3 List Employees — `GET /api/employees`
+Returns all employees (for `hr-admin`/`admin`) or only the matching employee record (for `employee`).
+
+- **Headers:**
+  - `X-Portal-Role: hr-admin` (or `admin` or `employee`)
+  - `X-Portal-Email: <email>` (required if role is `employee`)
+- **Responses:**
+  - `200 OK`
+    ```json
+    [
+      {
+        "id": 1,
+        "name": "Daan Bakker",
+        "email": "daan.bakker@innovatech.nl",
+        "department": "Engineering",
+        "role": "developers",
+        "status": "nieuw",
+        "workspace_id": null,
+        "created_at": "2026-12-09T10:15:00Z",
+        "updated_at": "2026-12-09T10:15:00Z",
+        "offboarded_at": null
+      }
+    ]
+    ```
+  - `403 Forbidden`
+    ```json
+    {
+      "error": "Forbidden: provide valid X-Portal-Role"
+    }
+    ```
+
+---
+
+### 3.4 Onboard Employee (Joiner) — `POST /api/employees`
+Creates a new employee record with `status = 'nieuw'` and emits an `HR_ONBOARD_REQUEST` UTC JSON audit log.
+
+- **Headers:** `X-Portal-Role: hr-admin` (or `admin`), `Content-Type: application/json`
+- **Request Body:**
+  ```json
+  {
+    "name": "Emma Visser",
+    "email": "emma.visser@innovatech.nl",
+    "department": "Engineering",
+    "role": "developers"
+  }
+  ```
+- **Responses:**
+  - `201 Created`
+    ```json
+    {
+      "id": 5,
+      "email": "emma.visser@innovatech.nl",
+      "status": "nieuw"
+    }
+    ```
+  - `400 Bad Request` — Missing required field or invalid `role`
+    ```json
+    {
+      "error": "Invalid input. Required: name, email, department, and valid role.",
+      "allowed_roles": ["developers", "hr-staff", "platform-admins", "support"]
+    }
+    ```
+  - `403 Forbidden`
+    ```json
+    {
+      "error": "Forbidden: hr-admin or admin role required"
+    }
+    ```
+  - `409 Conflict` — Duplicate email
+    ```json
+    {
+      "error": "Employee emma.visser@innovatech.nl already exists"
+    }
+    ```
+
+---
+
+### 3.5 Update Employee Role/Department (Mover) — `PUT /api/employees/<int:emp_id>`
+Updates `role` and `department` for an existing employee and emits an `HR_MOVER_UPDATE` UTC JSON audit log.
+
+- **Headers:** `X-Portal-Role: hr-admin` (or `admin`), `Content-Type: application/json`
+- **Request Body:**
+  ```json
+  {
+    "role": "platform-admins",
+    "department": "IT Operations"
+  }
+  ```
+- **Responses:**
+  - `200 OK`
+    ```json
+    {
+      "id": 5,
+      "role": "platform-admins",
+      "department": "IT Operations"
+    }
+    ```
+  - `400 Bad Request` (`Valid department and role are required`)
+  - `403 Forbidden` (`Forbidden: hr-admin or admin role required`)
+  - `404 Not Found` (`Employee not found`)
+
+---
+
+### 3.6 Offboard Employee (Leaver) — `POST /api/employees/<int:emp_id>/offboard`
+Transitions an employee's `status` to `'vertrekt'` for downstream revocation by `Scripts/lifecycle.py` and emits an `HR_OFFBOARD_REQUEST` UTC JSON audit log.
+
+- **Headers:** `X-Portal-Role: hr-admin` (or `admin`)
+- **Responses:**
+  - `200 OK`
+    ```json
+    {
+      "id": 5,
+      "email": "emma.visser@innovatech.nl",
+      "status": "vertrekt"
+    }
+    ```
+  - `403 Forbidden` (`Forbidden: hr-admin or admin role required`)
+  - `404 Not Found` (`Employee not found`)
+
+---
+
+## 4. Structured Audit Log Format (Loki / Promtail)
+
+Every mutating endpoint writes a single-line JSON log to `stdout`:
+
+```json
+{
+  "timestamp_utc": "2026-12-09T12:00:00Z",
+  "component": "hr-portal-api",
+  "actor_role": "hr-admin",
+  "actor_email": "hr@innovatech.nl",
+  "action": "HR_ONBOARD_REQUEST",
+  "target_employee": "emma.visser@innovatech.nl",
+  "details": {
+    "role": "developers",
+    "department": "Engineering"
+  }
+}
+```
+
+Promtail (`Portal/k8s/06-promtail.yaml`) extracts **only** `action` and `actor_role` as Loki labels; `actor_email` and `target_employee` remain inside the JSON body to enforce GDPR label minimization.

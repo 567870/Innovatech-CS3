@@ -155,8 +155,8 @@ resource "aws_security_group" "k3s_nodes_sg" {
 
   ingress {
     description     = "HR Portal metrics scrape strictly from Monitoring Server"
-    from_port       = 30080
-    to_port         = 30080
+    from_port       = 30081
+    to_port         = 30081
     protocol        = "tcp"
     security_groups = [aws_security_group.monitoring_sg.id]
   }

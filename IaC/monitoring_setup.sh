@@ -20,7 +20,7 @@ mv loki-linux-amd64 /usr/local/bin/loki
 mv promtail-linux-amd64 /usr/local/bin/promtail
 chmod +x /usr/local/bin/loki /usr/local/bin/promtail
 
-mkdir -p /etc/loki /var/lib/loki
+mkdir -p /etc/loki /var/lib/loki /var/lib/loki/compactor
 cat << 'EOF' > /etc/loki/loki-config.yaml
 auth_enabled: false
 server:
@@ -45,6 +45,15 @@ schema_config:
       index:
         prefix: index_
         period: 24h
+compactor:
+  working_directory: /var/lib/loki/compactor
+  compaction_interval: 10m
+  retention_enabled: true
+  retention_delete_delay: 2h
+  retention_delete_worker_count: 150
+  delete_request_store: filesystem
+limits_config:
+  retention_period: 720h
 EOF
 
 cat << 'EOF' > /etc/systemd/system/loki.service
@@ -132,6 +141,10 @@ scrape_configs:
       - source_labels: [__meta_ec2_private_ip]
         target_label: __address__
         replacement: '${1}:9100'
+  - job_name: "hr-api"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["k3s.innovatech.internal:30081"]
 EOF
 
 chown -R prometheus:prometheus /etc/prometheus /var/lib/prometheus

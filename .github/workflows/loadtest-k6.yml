@@ -1,0 +1,82 @@
+name: Innovatech CS3 - k6 Performance & Load Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_type:
+        description: "Performance test profile to execute"
+        required: true
+        default: "baseline"
+        type: choice
+        options:
+          - baseline
+          - stress
+      target_url:
+        description: "Optional target URL (leave empty to auto-discover main-alb DNS)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  run-k6:
+    name: Execute k6 ${{ github.event.inputs.test_type }} test
+    runs-on: [self-hosted, linux, x64, aws-private]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure k6 is installed on runner
+        run: |
+          if ! command -v k6 >/dev/null 2>&1; then
+            K6_VER="v0.54.0"
+            curl -fsSL "https://github.com/grafana/k6/releases/download/${K6_VER}/k6-${K6_VER}-linux-amd64.tar.gz" -o /tmp/k6.tar.gz
+            tar -xzf /tmp/k6.tar.gz -C /tmp
+            sudo install -m 0755 "/tmp/k6-${K6_VER}-linux-amd64/k6" /usr/local/bin/k6
+            rm -rf /tmp/k6.tar.gz "/tmp/k6-${K6_VER}-linux-amd64"
+          fi
+          k6 version
+
+      - name: Resolve Target URL
+        id: target
+        run: |
+          URL="${{ github.event.inputs.target_url }}"
+          if [ -z "$URL" ]; then
+            ALB_DNS=$(aws elbv2 describe-load-balancers \
+              --region eu-central-1 \
+              --names main-alb \
+              --query "LoadBalancers[0].DNSName" \
+              --output text)
+            if [ -z "$ALB_DNS" ] || [ "$ALB_DNS" = "None" ]; then
+              echo "ERROR: main-alb not found and no target_url provided."
+              exit 1
+            fi
+            URL="http://${ALB_DNS}"
+          fi
+          echo "url=${URL}" >> "$GITHUB_OUTPUT"
+          echo "Target URL: ${URL}"
+
+      - name: Verify /health before load test
+        run: |
+          curl -sf "${{ steps.target.outputs.url }}/health"
+          echo ""
+
+      - name: Run k6 (${{ github.event.inputs.test_type }})
+        env:
+          TARGET_URL: ${{ steps.target.outputs.url }}
+        run: |
+          mkdir -p loadtest-results
+          k6 run \
+            --summary-export="loadtest-results/${{ github.event.inputs.test_type }}-summary.json" \
+            "Loadtests/${{ github.event.inputs.test_type }}.js"
+
+      - name: Upload k6 results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k6-${{ github.event.inputs.test_type }}-results
+          path: loadtest-results/
+          retention-days: 30

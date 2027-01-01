@@ -58,12 +58,12 @@ def init_schema() -> None:
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS employees (
                     id INT AUTO_INCREMENT PRIMARY KEY,
-                    name VARCHAR(120) NOT NULL,
-                    email VARCHAR(150) NOT NULL UNIQUE,
-                    department VARCHAR(80) NOT NULL,
+                    name VARCHAR(255) NOT NULL,
+                    email VARCHAR(255) NOT NULL UNIQUE,
+                    department VARCHAR(100) NOT NULL,
                     role VARCHAR(50) NOT NULL,
                     status VARCHAR(20) NOT NULL DEFAULT 'nieuw',
-                    workspace_id VARCHAR(50) NULL,
+                    workspace_id VARCHAR(100) NULL,
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                     offboarded_at DATETIME NULL
