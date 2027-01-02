@@ -1,9 +1,11 @@
 """Innovatech Solutions (CS3) - HR Self-Service Portal Backend API."""
 
 from datetime import datetime, timezone
+import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -122,20 +124,108 @@ def init_schema() -> None:
             cur.execute("SHOW COLUMNS FROM employees LIKE 'provisioned_role'")
             if not cur.fetchone():
                 cur.execute("ALTER TABLE employees ADD COLUMN provisioned_role VARCHAR(50) NULL AFTER provisioned_email")
+            cur.execute("SHOW COLUMNS FROM employees LIKE 'linux_password_hash'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE employees ADD COLUMN linux_password_hash VARCHAR(255) NULL AFTER password_hash")
         conn.commit()
     finally:
         conn.close()
 
 
 def serialize_row(row: dict) -> dict:
-    """Convert MySQL DATETIME objects to ISO-8601 strings and strip password hashes."""
+    """Convert MySQL DATETIME objects to ISO-8601 strings and strip all password hashes."""
     out = {}
     for k, v in row.items():
         if k == "password_hash":
             out["has_password"] = bool(v)
             continue
+        if k == "linux_password_hash":
+            continue
         out[k] = v.isoformat() + "Z" if isinstance(v, datetime) else v
     return out
+
+
+_CRYPT64_CHARS = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+
+def _to64(v: int, n: int) -> str:
+    return "".join(_CRYPT64_CHARS[(v >> (6 * i)) & 0x3F] for i in range(n))
+
+
+def hash_linux_password(password: str) -> str:
+    """Generate a one-way glibc-compatible $6$ SHA-512 Linux shadow hash."""
+    salt = "".join(secrets.choice(_CRYPT64_CHARS) for _ in range(16))
+    pw_b = password.encode("utf-8")
+    salt_b = salt.encode("ascii")
+
+    ctx = hashlib.sha512(pw_b + salt_b)
+    alt = hashlib.sha512(pw_b + salt_b + pw_b).digest()
+    for _ in range(len(pw_b) // 64):
+        ctx.update(alt)
+    ctx.update(alt[: len(pw_b) % 64])
+    cnt = len(pw_b)
+    while cnt > 0:
+        ctx.update(alt if (cnt & 1) else pw_b)
+        cnt >>= 1
+    dp_raw = ctx.digest()
+
+    p_ctx = hashlib.sha512()
+    for _ in range(len(pw_b)):
+        p_ctx.update(pw_b)
+    p_seq = (p_ctx.digest() * (len(pw_b) // 64 + 1))[: len(pw_b)]
+
+    s_ctx = hashlib.sha512()
+    for _ in range(16 + dp_raw[0]):
+        s_ctx.update(salt_b)
+    s_seq = (s_ctx.digest() * (len(salt_b) // 64 + 1))[: len(salt_b)]
+
+    c = dp_raw
+    for r in range(5000):
+        r_ctx = hashlib.sha512()
+        r_ctx.update(p_seq if (r & 1) else c)
+        if r % 3:
+            r_ctx.update(s_seq)
+        if r % 7:
+            r_ctx.update(p_seq)
+        r_ctx.update(c if (r & 1) else p_seq)
+        c = r_ctx.digest()
+
+    order = [
+        (0, 21, 42), (22, 43, 1), (44, 2, 23), (3, 24, 45), (25, 46, 4),
+        (47, 5, 26), (6, 27, 48), (28, 49, 7), (50, 8, 29), (9, 30, 51),
+        (31, 52, 10), (53, 11, 32), (12, 33, 54), (34, 55, 13), (56, 14, 35),
+        (15, 36, 57), (37, 58, 16), (59, 17, 38), (18, 39, 60), (40, 61, 19),
+        (62, 20, 41),
+    ]
+    encoded = "".join(_to64((c[a] << 16) | (c[b] << 8) | c[d], 4) for a, b, d in order)
+    encoded += _to64(c[63], 2)
+    return f"$6${salt}${encoded}"
+
+
+def email_to_workspace_slug(email: str) -> str:
+    local_part = email.strip().lower().split("@")[0]
+    return re.sub(r"[^a-z0-9-]+", "-", local_part).strip("-")
+
+
+def sync_workspace_password_ssm(email: str, workspace_id: str, linux_hash: str) -> None:
+    """Push updated one-way $6$ shadow hash to an already-running EC2 workspace via SSM."""
+    if not workspace_id or not linux_hash.startswith("$6$"):
+        return
+    slug = email_to_workspace_slug(email)
+    if not slug:
+        return
+    try:
+        import boto3
+        ssm = boto3.client("ssm", region_name=os.environ.get("AWS_REGION", "eu-central-1"))
+        cmd = f"usermod -p '{linux_hash}' '{slug}'"
+        ssm.send_command(
+            InstanceIds=[workspace_id],
+            DocumentName="AWS-RunShellScript",
+            Parameters={"commands": [cmd]},
+        )
+        log_audit("WORKSPACE_PASSWORD_SYNCED", email, {"workspace_id": workspace_id})
+    except Exception as exc:
+        log_audit("WORKSPACE_PASSWORD_SYNC_DEFERRED", email, {"workspace_id": workspace_id, "error": str(exc)[:120]})
 
 
 def is_valid_email(value: str) -> bool:
@@ -175,20 +265,22 @@ def send_welcome_email(
     if not ses_from:
         return "skipped", {"reason": "SES_FROM_EMAIL not configured in SSM (/innovatech/cs3/ses_from_email)"}
 
+    slug = email_to_workspace_slug(work_email)
     subject = f"Welcome to Innovatech Solutions — HR Portal & Workspace Setup ({event_label})"
     body_text = (
         f"Hello {full_name},\n\n"
         f"Welcome to Innovatech Solutions! Your HR Portal account is active and workspace setup has been initiated ({event_label}).\n\n"
-        f"Account Details:\n"
+        f"Account Details (One Unified Password for Portal & Workspace):\n"
         f"  - HR Portal URL:      {portal_url}\n"
         f"  - Work Email:         {work_email}\n"
+        f"  - Desktop Username:   {slug}\n"
         f"  - Temporary Password: {temp_password}\n"
         f"  - Department:         {department}\n"
         f"  - Assigned Role:      {role}\n\n"
         f"Next Steps:\n"
         f"1. Sign in to the HR Self-Service Portal using your Work Email and Temporary Password.\n"
-        f"2. Open 'My Profile' and change your temporary password immediately.\n"
-        f"3. Once workspace automation finishes (~3-5 minutes), your managed Ubuntu EC2 Workspace ID and SSM guide will appear in My Profile.\n\n"
+        f"2. Open 'My Profile' and change your temporary password immediately (this updates both your Portal & Ubuntu Desktop).\n"
+        f"3. Once workspace setup finishes (~3-5 minutes), connect via SSM RDP (localhost:3389) using Desktop Username '{slug}' and this same password.\n\n"
         f"Best regards,\n"
         f"Innovatech Solutions — People Operations & Cloud Platform Team\n"
     )
@@ -454,12 +546,13 @@ def login():
 
 @app.route("/api/auth/change-password", methods=["POST"])
 def change_own_password():
-    """Allow an authenticated employee to change their own Portal password."""
+    """Allow an authenticated employee (or hr-specialist) to change their unified Portal + Workspace password."""
     unauth = authenticate_request()
     if unauth:
         return unauth
-    if g.identity["role"] in ADMIN_PORTAL_ROLES:
-        return jsonify({"error": "Admin password is managed via AWS SSM Parameter Store"}), 400
+    admin_email = os.environ.get("PORTAL_ADMIN_EMAIL", "hr@innovatech.nl").strip().lower()
+    if g.identity["email"] == admin_email:
+        return jsonify({"error": "Break-glass admin password is managed via AWS SSM Parameter Store"}), 400
 
     data = request.get_json(silent=True) or {}
     current_pw = str(data.get("current_password", ""))
@@ -467,11 +560,12 @@ def change_own_password():
     if len(new_pw) < 8:
         return jsonify({"error": "New password must be at least 8 characters"}), 400
 
+    new_linux_hash = hash_linux_password(new_pw)
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, password_hash, status FROM employees WHERE email = %s",
+                "SELECT id, password_hash, status, workspace_id FROM employees WHERE email = %s",
                 (g.identity["email"],),
             )
             row = cur.fetchone()
@@ -481,12 +575,14 @@ def change_own_password():
             if existing_hash and not check_password_hash(existing_hash, current_pw):
                 return jsonify({"error": "Current password is incorrect"}), 403
             cur.execute(
-                "UPDATE employees SET password_hash = %s WHERE id = %s",
-                (generate_password_hash(new_pw), row["id"]),
+                "UPDATE employees SET password_hash = %s, linux_password_hash = %s WHERE id = %s",
+                (generate_password_hash(new_pw), new_linux_hash, row["id"]),
             )
         conn.commit()
+        if row.get("workspace_id"):
+            sync_workspace_password_ssm(g.identity["email"], row["workspace_id"], new_linux_hash)
         log_audit("AUTH_PASSWORD_CHANGED", g.identity["email"], {"self_service": True})
-        return jsonify({"message": "Password updated successfully"}), 200
+        return jsonify({"message": "Password updated for both HR Portal and Workspace"}), 200
     finally:
         conn.close()
 
@@ -544,14 +640,15 @@ def create_employee():
 
     initial_password = raw_password or secrets.token_urlsafe(9)
     pw_hash = generate_password_hash(initial_password)
+    linux_hash = hash_linux_password(initial_password)
 
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO employees (name, email, private_email, department, role, password_hash, status) "
-                "VALUES (%s, %s, %s, %s, %s, %s, 'nieuw')",
-                (name, email, private_email, department, role, pw_hash),
+                "INSERT INTO employees (name, email, private_email, department, role, password_hash, linux_password_hash, status) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, 'nieuw')",
+                (name, email, private_email, department, role, pw_hash, linux_hash),
             )
             new_id = cur.lastrowid
         conn.commit()
@@ -685,21 +782,24 @@ def reset_employee_password(emp_id: int):
     if raw_password and len(raw_password) < 8:
         return jsonify({"error": "Password must be at least 8 characters"}), 400
     new_pw = raw_password or secrets.token_urlsafe(9)
+    new_linux_hash = hash_linux_password(new_pw)
 
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT name, email, private_email, role, department, status FROM employees WHERE id = %s", (emp_id,))
+            cur.execute("SELECT name, email, private_email, role, department, status, workspace_id FROM employees WHERE id = %s", (emp_id,))
             existing = cur.fetchone()
             if not existing:
                 return jsonify({"error": "Employee not found"}), 404
             if existing["status"] == "uit_dienst":
                 return jsonify({"error": "Cannot reset password for archived employee"}), 400
             cur.execute(
-                "UPDATE employees SET password_hash = %s WHERE id = %s",
-                (generate_password_hash(new_pw), emp_id),
+                "UPDATE employees SET password_hash = %s, linux_password_hash = %s WHERE id = %s",
+                (generate_password_hash(new_pw), new_linux_hash, emp_id),
             )
         conn.commit()
+        if existing.get("workspace_id"):
+            sync_workspace_password_ssm(existing["email"], existing["workspace_id"], new_linux_hash)
         log_audit("HR_PASSWORD_RESET", existing["email"], {"id": emp_id})
         email_status = "skipped"
         if send_email and existing.get("private_email"):
@@ -785,8 +885,8 @@ def rehire_employee(emp_id: int):
             new_pw = raw_password or secrets.token_urlsafe(9)
             cur.execute(
                 "UPDATE employees SET status = 'nieuw', role = %s, department = %s, private_email = %s, "
-                "password_hash = %s, offboarded_at = NULL, workspace_id = NULL, welcome_email_sent_at = NULL WHERE id = %s",
-                (role, department, private_email, generate_password_hash(new_pw), emp_id),
+                "password_hash = %s, linux_password_hash = %s, offboarded_at = NULL, workspace_id = NULL, welcome_email_sent_at = NULL WHERE id = %s",
+                (role, department, private_email, generate_password_hash(new_pw), hash_linux_password(new_pw), emp_id),
             )
         conn.commit()
         log_audit("HR_REHIRE_REQUEST", existing["email"], {"role": role, "department": department, "has_private_email": bool(private_email)})
@@ -902,6 +1002,50 @@ def run_lifecycle_sync():
         log_audit("LIFECYCLE_SYNC_DRY_RUN", "SYSTEM", {"actions_count": len(actions)})
         return jsonify({"dry_run": True, "actions": actions}), 200
 
+    # Issue fresh unified Portal/Workspace credentials & send AWS SES welcome emails BEFORE
+    # launching lifecycle.py on the runner so Terraform receives the exact matching $6$ hash!
+    email_actions = []
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, name, email, private_email, role, department FROM employees "
+                "WHERE status IN ('nieuw', 'actief') AND private_email IS NOT NULL AND private_email <> '' "
+                "AND welcome_email_sent_at IS NULL ORDER BY id ASC"
+            )
+            pending_mails = cur.fetchall()
+            for emp in pending_mails:
+                fresh_pw = secrets.token_urlsafe(9)
+                mail_state, mail_details = send_welcome_email(
+                    emp["private_email"],
+                    emp["name"],
+                    emp["email"],
+                    fresh_pw,
+                    emp["role"],
+                    emp["department"],
+                    "Workspace Activation Dispatched",
+                )
+                if mail_state == "sent":
+                    new_linux_hash = hash_linux_password(fresh_pw)
+                    cur.execute(
+                        "UPDATE employees SET password_hash = %s, linux_password_hash = %s, welcome_email_sent_at = UTC_TIMESTAMP() WHERE id = %s",
+                        (generate_password_hash(fresh_pw), new_linux_hash, emp["id"]),
+                    )
+                    email_actions.append({
+                        "action": "WELCOME_EMAIL_SENT",
+                        "target_employee": emp["email"],
+                        "details": mail_details,
+                    })
+                else:
+                    email_actions.append({
+                        "action": "WELCOME_EMAIL_FAILED" if mail_state == "failed" else "WELCOME_EMAIL_SKIPPED",
+                        "target_employee": emp["email"],
+                        "details": mail_details,
+                    })
+        conn.commit()
+    finally:
+        conn.close()
+
     # Live run concurrency guard to prevent overlapping Run Live dispatches
     global _LAST_LIVE_DISPATCH_TS
     if not _SYNC_LOCK.acquire(blocking=False):
@@ -962,49 +1106,9 @@ unset DB_PASSWORD
             "action": "DISPATCH_FULL_LIFECYCLE_AND_WORKSPACES",
             "target_employee": "ALL_PENDING",
             "details": {"runner_id": runner_id, "ssm_command_id": ssm_cmd_id},
-        }
+        },
+        *email_actions,
     ]
-
-    # Issue fresh temporary Portal credentials & send/retry AWS SES welcome emails for pending or previously failed hires
-    conn = get_db_connection()
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, name, email, private_email, role, department FROM employees "
-                "WHERE status IN ('nieuw', 'actief') AND private_email IS NOT NULL AND private_email <> '' "
-                "AND welcome_email_sent_at IS NULL ORDER BY id ASC"
-            )
-            pending_mails = cur.fetchall()
-            for emp in pending_mails:
-                fresh_pw = secrets.token_urlsafe(9)
-                mail_state, mail_details = send_welcome_email(
-                    emp["private_email"],
-                    emp["name"],
-                    emp["email"],
-                    fresh_pw,
-                    emp["role"],
-                    emp["department"],
-                    "Workspace Activation Dispatched",
-                )
-                if mail_state == "sent":
-                    cur.execute(
-                        "UPDATE employees SET password_hash = %s, welcome_email_sent_at = UTC_TIMESTAMP() WHERE id = %s",
-                        (generate_password_hash(fresh_pw), emp["id"]),
-                    )
-                    actions.append({
-                        "action": "WELCOME_EMAIL_SENT",
-                        "target_employee": emp["email"],
-                        "details": mail_details,
-                    })
-                else:
-                    actions.append({
-                        "action": "WELCOME_EMAIL_FAILED" if mail_state == "failed" else "WELCOME_EMAIL_SKIPPED",
-                        "target_employee": emp["email"],
-                        "details": mail_details,
-                    })
-        conn.commit()
-    finally:
-        conn.close()
 
     return jsonify({
         "dry_run": False,

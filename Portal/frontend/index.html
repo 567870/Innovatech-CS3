@@ -849,7 +849,7 @@
         <div>
           <strong>Portal Credentials Ready for ${escapeHtml(email)}:</strong>
           <code style="background:#fff;padding:2px 6px;border-radius:4px;border:1px solid #86efac;">${escapeHtml(tempPw)}</code>
-          <span style="font-size:12px;color:#166534;">Welcome email is sent when you click Run Live.</span>
+          <span style="font-size:12px;color:#166534;">Unified password for HR Portal and Ubuntu Workspace (emailed on Run Live).</span>
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
           <button type="button" class="outline" style="height:32px;padding:4px 10px;font-size:12px;" onclick="navigator.clipboard?.writeText(lastTempPassword)">Copy Password</button>
@@ -1036,9 +1036,9 @@
           const slug = String(me.email || "").split("@")[0].toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
           document.getElementById("myRdpHint").classList.remove("hidden");
           document.getElementById("myRdpCmd").textContent =
+            `# 1. Start SSM Port-Forward tunnel (admin runs on local machine):\n` +
             `aws ssm start-session --region eu-central-1 --target ${me.workspace_id} --document-name AWS-StartPortForwardingSession --parameters '{\\"portNumber\\":[\\"3389\\"],\\"localPortNumber\\":[\\"3389\\"]}'\n` +
-            `# Unique workspace password (stored encrypted in AWS SSM):\n` +
-            `aws ssm get-parameter --region eu-central-1 --name "/innovatech/cs3/workspaces/${slug}/rdp_password" --with-decryption --query Parameter.Value --output text`;
+            `# 2. Connect RDP to localhost:3389 -> Username: ${slug} | Password: your personal Portal password`;
         }
         return;
       }

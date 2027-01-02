@@ -134,6 +134,7 @@ class LocalSQLiteDB:
                 pending_cleanup_emails TEXT NULL,
                 private_email TEXT NULL,
                 password_hash TEXT NULL,
+                linux_password_hash TEXT NULL,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 offboarded_at TEXT NULL
@@ -151,6 +152,8 @@ class LocalSQLiteDB:
             self.conn.execute("ALTER TABLE employees ADD COLUMN private_email TEXT NULL")
         if "password_hash" not in cols:
             self.conn.execute("ALTER TABLE employees ADD COLUMN password_hash TEXT NULL")
+        if "linux_password_hash" not in cols:
+            self.conn.execute("ALTER TABLE employees ADD COLUMN linux_password_hash TEXT NULL")
         self.conn.commit()
 
     def seed_demo_data(self) -> None:
@@ -210,7 +213,7 @@ class LocalSQLiteDB:
     def anonymize_hard_leaver(self, emp_id: int) -> None:
         now_str = utc_now().strftime("%Y-%m-%d %H:%M:%S")
         self.conn.execute(
-            "UPDATE employees SET name=?, email=?, private_email=NULL, password_hash=NULL, "
+            "UPDATE employees SET name=?, email=?, private_email=NULL, password_hash=NULL, linux_password_hash=NULL, "
             "provisioned_email=NULL, provisioned_role=NULL, pending_cleanup_emails=NULL, updated_at=? WHERE id=?",
             ("Anonymized Former Employee", f"purged-{emp_id}@anonymized.local", now_str, emp_id),
         )
@@ -282,6 +285,9 @@ class RDSMySQLDB:
             cur.execute("SHOW COLUMNS FROM employees LIKE 'pending_cleanup_emails'")
             if not cur.fetchone():
                 cur.execute("ALTER TABLE employees ADD COLUMN pending_cleanup_emails TEXT NULL AFTER provisioned_role")
+            cur.execute("SHOW COLUMNS FROM employees LIKE 'linux_password_hash'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE employees ADD COLUMN linux_password_hash VARCHAR(255) NULL")
         self.conn.commit()
 
     def fetch_all_employees(self) -> List[Dict[str, Any]]:
@@ -312,7 +318,7 @@ class RDSMySQLDB:
     def anonymize_hard_leaver(self, emp_id: int) -> None:
         with self.conn.cursor() as cur:
             cur.execute(
-                "UPDATE employees SET name=%s, email=%s, private_email=NULL, password_hash=NULL, "
+                "UPDATE employees SET name=%s, email=%s, private_email=NULL, password_hash=NULL, linux_password_hash=NULL, "
                 "provisioned_email=NULL, provisioned_role=NULL, pending_cleanup_emails=NULL WHERE id=%s",
                 ("Anonymized Former Employee", f"purged-{emp_id}@anonymized.local", emp_id),
             )
@@ -628,23 +634,6 @@ class TerraformWorkspaceManager:
         )
         return result.stdout.strip()
 
-    def _store_workspace_rdp_secret(self, slug: str, raw_pw: str) -> None:
-        """Persist unique per-workspace RDP password as KMS-encrypted SSM SecureString (fail loud)."""
-        try:
-            import boto3
-            ssm = boto3.client("ssm", region_name=self.region)
-            ssm.put_parameter(
-                Name=f"/innovatech/cs3/workspaces/{slug}/rdp_password",
-                Value=raw_pw,
-                Type="SecureString",
-                Overwrite=True,
-            )
-        except Exception as exc:
-            raise RuntimeError(
-                f"Failed to store workspace RDP secret in SSM (/innovatech/cs3/workspaces/{slug}/rdp_password): {exc}. "
-                "Apply updated runner_least_privilege IAM policy before provisioning."
-            ) from exc
-
     def wait_until_hardened(self, instance_id: str, timeout_s: int = 420) -> Dict[str, Any]:
         """Poll workspace via AWS SSM until Ansible baseline (UFW, xRDP, ready marker) passes."""
         if os.environ.get("SKIP_WORKSPACE_WAIT") == "1":
@@ -700,8 +689,8 @@ class TerraformWorkspaceManager:
         names = {line.lstrip("* ").strip() for line in out.splitlines() if line.strip()}
         return slug in names
 
-    def _var_args(self, name: str, email: str, role: str, rdp_pw: str = "") -> List[str]:
-        pw_hash = _hash_linux_password(rdp_pw) if rdp_pw else "!"
+    def _var_args(self, name: str, email: str, role: str, linux_pw_hash: str = "!") -> List[str]:
+        pw_hash = linux_pw_hash if linux_pw_hash and linux_pw_hash.startswith("$6$") else "!"
         return [
             f"-var=employee_name={name}",
             f"-var=employee_email={email}",
@@ -712,13 +701,15 @@ class TerraformWorkspaceManager:
             f"-var=workspace_password_hash={pw_hash}",
         ]
 
-    def provision(self, name: str, email: str, role: str) -> str:
+    def provision(self, name: str, email: str, role: str, linux_pw_hash: str = "") -> str:
         self._ensure_init()
         slug = email_to_workspace_slug(email)
-        rdp_pw = os.environ.get("WORKSPACE_RDP_PASSWORD") or secrets.token_urlsafe(12)
-        self._store_workspace_rdp_secret(slug, rdp_pw)
+        if not (linux_pw_hash and linux_pw_hash.startswith("$6$")):
+            # Fallback only for legacy rows created without linux_password_hash (never DB_PASSWORD)
+            fallback_pw = os.environ.get("WORKSPACE_RDP_PASSWORD") or secrets.token_urlsafe(12)
+            linux_pw_hash = _hash_linux_password(fallback_pw)
         self._run_tf(["workspace", "select", "-or-create", slug])
-        self._run_tf(["apply", "-auto-approve", "-input=false", *self._var_args(name, email, role, rdp_pw)])
+        self._run_tf(["apply", "-auto-approve", "-input=false", *self._var_args(name, email, role, linux_pw_hash)])
         return self._run_tf(["output", "-raw", "workspace_instance_id"])
 
     def destroy(self, name: str, email: str, role: str) -> None:
@@ -858,7 +849,12 @@ def _reconcile_employee(
                     planned_slug = email_to_workspace_slug(email)
                     audit.record(email, "PROVISION_WORKSPACE", {"workspace_slug": planned_slug, "role": role})
                 else:
-                    ws_id = ws_manager.provision(name=name, email=email, role=role)
+                    if isinstance(ws_manager, TerraformWorkspaceManager):
+                        ws_id = ws_manager.provision(
+                            name=name, email=email, role=role, linux_pw_hash=emp.get("linux_password_hash") or ""
+                        )
+                    else:
+                        ws_id = ws_manager.provision(name=name, email=email, role=role)
                     db.set_workspace_id(emp_id, ws_id)
                     db.set_provisioned_role(emp_id, role)
                     audit.record(email, "PROVISION_WORKSPACE", {"workspace_id": ws_id, "role": role})
@@ -885,9 +881,12 @@ def _reconcile_employee(
                 else:
                     if isinstance(ws_manager, TerraformWorkspaceManager):
                         ws_manager.destroy(name=name, email=email, role=emp["provisioned_role"])
+                        ws_id = ws_manager.provision(
+                            name=name, email=email, role=role, linux_pw_hash=emp.get("linux_password_hash") or ""
+                        )
                     else:
                         ws_manager.destroy(email=email, role=emp["provisioned_role"])
-                    ws_id = ws_manager.provision(name=name, email=email, role=role)
+                        ws_id = ws_manager.provision(name=name, email=email, role=role)
                     db.set_workspace_id(emp_id, ws_id)
                     db.set_provisioned_role(emp_id, role)
                     audit.record(

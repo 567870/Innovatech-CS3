@@ -31,7 +31,7 @@ flowchart LR
 | Header / Endpoint | Required For | Behavior |
 | :--- | :--- | :--- |
 | `POST /api/auth/login` | Obtaining a session token | Verifies HR admin (`PORTAL_ADMIN_PASSWORD` / individual `hr-specialist` accounts) or per-employee PBKDF2 `password_hash` (blocks `vertrekt`/`uit_dienst` with `403`). Sliding-window rate limit enforces `10` attempts / `5 min` (`429` on brute-force). Returns `{ "token", "email", "portal_role", "expires_in": 28800 }`. |
-| `POST /api/auth/change-password` | Employee password update | Authenticated `employee` verifies `current_password` and updates their own `password_hash` (`new_password` >= 8 chars). |
+| `POST /api/auth/change-password` | Employee password update | Authenticated `employee` or `hr-specialist` verifies `current_password` and updates both `password_hash` (PBKDF2) and `linux_password_hash` (glibc `$6$` SHA-512) (`new_password` >= 8 chars), plus syncs running workspaces via SSM (`workspace_sync`). |
 | `Authorization: Bearer <token>` | All `/api/employees*` & `/api/system/status` endpoints | Verified server-side (`401` if missing/expired/invalid) with **live RDS status check** on DB-backed tokens so offboarded/archived sessions are revoked immediately (`403`) rather than staying valid for 8 hours. `hr-admin` (including individual `hr-specialist` accounts) can list/create/edit/reset-password/offboard; `employee` can only read their own record. |
 | `GET /livez` vs `GET /health` | Kubernetes probes | `/livez` returns `200` whenever Flask is responsive (`livenessProbe`), while `/health` checks live RDS connectivity (`readinessProbe`) so a transient DB outage never crash-loops API pods. |
 
@@ -102,7 +102,7 @@ Returns all employees (for `hr-admin`/`admin`) or only the matching employee rec
 - **Headers:**
 - **Headers:** `Authorization: Bearer <token>`
 - **Responses:**
-  - `200 OK` *(Never returns `password_hash`; returns `"has_password": true|false` instead.)*
+  - `200 OK` *(Never returns `password_hash` or `linux_password_hash`; returns `"has_password": true|false` instead.)*
     ```json
     [
       {
@@ -125,7 +125,7 @@ Returns all employees (for `hr-admin`/`admin`) or only the matching employee rec
 ---
 
 ### 3.4 Onboard Employee (Joiner) — `POST /api/employees`
-Creates a new employee record with `status = 'nieuw'`, optionally stores `private_email`, hashes their optional or auto-generated Portal password (`password_hash`), returns `temporary_password` once in the `201` response, and emits an `HR_ONBOARD_REQUEST` UTC JSON audit log. Welcome email delivery is intentionally deferred until `POST /api/lifecycle/run` (previewed on `dry_run: true`, sent via AWS SES `eu-central-1` on `dry_run: false`).
+Creates a new employee record with `status = 'nieuw'`, optionally stores `private_email`, hashes their optional or auto-generated single personal password into both `password_hash` (PBKDF2) and `linux_password_hash` (one-way glibc `$6$` SHA-512 shadow hash for Ubuntu XFCE4/xRDP), returns `temporary_password` once in the `201` response, and emits an `HR_ONBOARD_REQUEST` UTC JSON audit log. Welcome email delivery is intentionally deferred until `POST /api/lifecycle/run` (previewed on `dry_run: true`, committed + sent via AWS SES `eu-central-1` before SSM provisioning on `dry_run: false`).
 
 - **Headers:** `Authorization: Bearer <hr-admin-token>`, `Content-Type: application/json`
 - **Request Body:** (`first_name` + `surname` or `name`; optional `private_email`; optional `password` >= 8 chars; UI auto-generates `email` and `department`)
@@ -179,8 +179,8 @@ Updates `name`, `email`, `private_email`, `role`, and `department` for an existi
   - `404 Not Found` (`Employee not found`)
   - `409 Conflict` (`Another employee already uses that email address`)
 
-### 3.5b Reset Employee Portal Password — `POST /api/employees/<int:emp_id>/reset-password`
-Allows `hr-admin` to set or auto-generate a new temporary Portal password for an active/onboarding employee (`HR_PASSWORD_RESET` audit event; blocked for `uit_dienst` archived employees). Can optionally trigger an AWS SES notice when `send_email: true`.
+### 3.5b Reset Employee Password — `POST /api/employees/<int:emp_id>/reset-password`
+Allows `hr-admin` to set or auto-generate a new temporary personal password for an active/onboarding employee, updating both `password_hash` and `linux_password_hash`, synchronizing any running workspace via SSM (`workspace_sync`), and logging `HR_PASSWORD_RESET` (blocked for `uit_dienst` archived employees). Can optionally trigger an AWS SES notice when `send_email: true`.
 
 ---
 
@@ -211,7 +211,7 @@ Reactivates an archived (`uit_dienst`) employee back to `'nieuw'`, resets `offbo
 ### 3.7 Trigger Lifecycle Sync — `POST /api/lifecycle/run`
 Executes `Scripts/lifecycle.py --mode aws` in either `dry_run` preview mode or live IAM/RDS reconciliation mode.
 - **`dry_run: true`:** Previews IAM/Workspace actions and appends `PREVIEW_WELCOME_EMAIL` entries for `'nieuw'` employees with `private_email` set. Sends no emails and makes no AWS changes.
-- **`dry_run: false` (`Run Live`):** Requires password re-confirmation, dispatches `Scripts/lifecycle.py` via SSM on the runner, issues fresh one-time Portal passwords, and delivers Welcome Emails via **AWS SES (`eu-central-1`)** (`WELCOME_EMAIL_SENT` / `WELCOME_EMAIL_FAILED`).
+- **`dry_run: false` (`Run Live`):** Requires password re-confirmation, issues fresh one-time personal passwords (committing both `password_hash` and `linux_password_hash` `$6$` to RDS), delivers Welcome Emails via **AWS SES (`eu-central-1`)** (`WELCOME_EMAIL_SENT` / `WELCOME_EMAIL_FAILED`), and then dispatches `Scripts/lifecycle.py` via SSM on the runner so the newly launched XFCE4/xRDP workspace uses that exact personal password.
 
 - **Headers:** `Authorization: Bearer <hr-admin-token>`, `Content-Type: application/json`
 - **Request Body:**
