@@ -1,13 +1,10 @@
 """Innovatech Solutions (CS3) - HR Self-Service Portal Backend API."""
 
 from datetime import datetime, timezone
-from email.message import EmailMessage
 import hmac
 import json
 import os
 import secrets
-import smtplib
-import ssl
 import subprocess
 import sys
 import time
@@ -92,6 +89,7 @@ def init_schema() -> None:
                     password_hash VARCHAR(255) NULL,
                     status VARCHAR(20) NOT NULL DEFAULT 'nieuw',
                     workspace_id VARCHAR(100) NULL,
+                    welcome_email_sent_at DATETIME NULL,
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                     offboarded_at DATETIME NULL
@@ -103,6 +101,9 @@ def init_schema() -> None:
             cur.execute("SHOW COLUMNS FROM employees LIKE 'private_email'")
             if not cur.fetchone():
                 cur.execute("ALTER TABLE employees ADD COLUMN private_email VARCHAR(255) NULL AFTER email")
+            cur.execute("SHOW COLUMNS FROM employees LIKE 'welcome_email_sent_at'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE employees ADD COLUMN welcome_email_sent_at DATETIME NULL AFTER workspace_id")
         conn.commit()
     finally:
         conn.close()
@@ -127,6 +128,18 @@ def is_valid_email(value: str) -> bool:
     return bool(local) and "." in domain and not domain.startswith(".") and not domain.endswith(".")
 
 
+def get_ses_config() -> tuple[str, str, str]:
+    """Return configured AWS SES region, verified sender address, and public portal URL."""
+    region = os.environ.get("AWS_REGION", "eu-central-1").strip() or "eu-central-1"
+    ses_from = (
+        os.environ.get("SES_FROM_EMAIL", "").strip()
+        or os.environ.get("SMTP_FROM", "").strip()
+        or os.environ.get("SMTP_USER", "").strip()
+    )
+    portal_url = os.environ.get("PORTAL_PUBLIC_URL", "").strip() or "http://<portal-alb-url>"
+    return region, ses_from, portal_url
+
+
 def send_welcome_email(
     recipient: str,
     full_name: str,
@@ -135,28 +148,19 @@ def send_welcome_email(
     role: str,
     department: str,
     event_label: str = "New Onboarding",
-) -> str:
-    """Send onboarding/reset credentials to the employee's private email via SMTP."""
+) -> tuple[str, dict]:
+    """Send onboarding credentials to the employee's private email using AWS SES."""
     if not recipient:
-        return "skipped: no private email provided"
+        return "skipped", {"reason": "no_private_email"}
 
-    smtp_host = os.environ.get("SMTP_HOST", "").strip()
-    smtp_port_raw = os.environ.get("SMTP_PORT", "587").strip() or "587"
-    smtp_user = os.environ.get("SMTP_USER", "").strip()
-    smtp_password = os.environ.get("SMTP_PASSWORD", "").strip()
-    smtp_from = os.environ.get("SMTP_FROM", "").strip() or smtp_user
-    portal_url = os.environ.get("PORTAL_PUBLIC_URL", "").strip() or "http://<portal-alb-url>"
+    region, ses_from, portal_url = get_ses_config()
+    if not ses_from:
+        return "skipped", {"reason": "SES_FROM_EMAIL not configured in SSM (/innovatech/cs3/ses_from_email)"}
 
-    if not (smtp_host and smtp_user and smtp_password):
-        return "skipped: SMTP not configured in Kubernetes secret hr-smtp-secret"
-
-    msg = EmailMessage()
-    msg["Subject"] = f"Welcome to Innovatech Solutions — Your HR Portal Account ({event_label})"
-    msg["From"] = f"Innovatech HR Operations <{smtp_from}>"
-    msg["To"] = recipient
-    msg.set_content(
+    subject = f"Welcome to Innovatech Solutions — Your HR Portal Account ({event_label})"
+    body_text = (
         f"Hello {full_name},\n\n"
-        f"Welcome to Innovatech Solutions! Your digital employee account has been created ({event_label}).\n\n"
+        f"Welcome to Innovatech Solutions! Your employee account is ready ({event_label}).\n\n"
         f"Account Details:\n"
         f"  - HR Portal URL:      {portal_url}\n"
         f"  - Work Email:         {work_email}\n"
@@ -166,39 +170,37 @@ def send_welcome_email(
         f"Next Steps:\n"
         f"1. Sign in to the HR Self-Service Portal using your Work Email and Temporary Password.\n"
         f"2. Open 'My Profile' and change your temporary password immediately.\n"
-        f"3. Once IT runs Identity & Access Sync, your managed Ubuntu EC2 Workspace ID will appear in your profile.\n\n"
+        f"3. Once workspace provisioning completes, your managed Ubuntu EC2 Workspace ID appears in My Profile.\n\n"
         f"Best regards,\n"
         f"Innovatech Solutions — People Operations & Cloud Platform Team\n"
     )
 
     try:
-        port = int(smtp_port_raw)
-        ctx = ssl.create_default_context()
-        if port == 465:
-            with smtplib.SMTP_SSL(smtp_host, port, timeout=12, context=ctx) as server:
-                server.login(smtp_user, smtp_password)
-                server.send_message(msg)
-        else:
-            with smtplib.SMTP(smtp_host, port, timeout=12) as server:
-                server.ehlo()
-                server.starttls(context=ctx)
-                server.ehlo()
-                server.login(smtp_user, smtp_password)
-                server.send_message(msg)
+        import boto3
+        ses = boto3.client("ses", region_name=region)
+        resp = ses.send_email(
+            Source=f"Innovatech HR Operations <{ses_from}>",
+            Destination={"ToAddresses": [recipient]},
+            Message={
+                "Subject": {"Data": subject, "Charset": "UTF-8"},
+                "Body": {"Text": {"Data": body_text, "Charset": "UTF-8"}},
+            },
+        )
+        msg_id = resp.get("MessageId", "")
         log_audit(
             "WELCOME_EMAIL_SENT",
             work_email,
-            {"private_email": recipient, "event": event_label, "smtp_host": smtp_host},
+            {"private_email": recipient, "sender": ses_from, "provider": "aws-ses", "region": region, "message_id": msg_id},
         )
-        return "sent"
+        return "sent", {"to_private_email": recipient, "from": ses_from, "region": region, "message_id": msg_id}
     except Exception as exc:
-        err_msg = str(exc).strip().replace("\n", " ")[:180]
+        err_msg = str(exc).strip().replace("\n", " ")[:200]
         log_audit(
             "WELCOME_EMAIL_FAILED",
             work_email,
-            {"private_email": recipient, "event": event_label, "smtp_host": smtp_host, "error": err_msg},
+            {"private_email": recipient, "sender": ses_from, "provider": "aws-ses", "region": region, "error": err_msg},
         )
-        return f"failed: {err_msg}"
+        return "failed", {"to_private_email": recipient, "from": ses_from, "error": err_msg}
 
 
 def authenticate_request():
@@ -492,9 +494,6 @@ def create_employee():
             new_id = cur.lastrowid
         conn.commit()
         log_audit("HR_ONBOARD_REQUEST", email, {"role": role, "department": department, "has_private_email": bool(private_email)})
-        email_status = send_welcome_email(
-            private_email, name, email, initial_password, role, department, "New Onboarding"
-        )
         return jsonify({
             "id": new_id,
             "name": name,
@@ -502,7 +501,6 @@ def create_employee():
             "private_email": private_email,
             "status": "nieuw",
             "temporary_password": initial_password,
-            "email_status": email_status,
         }), 201
     except pymysql.err.IntegrityError:
         with conn.cursor() as cur:
@@ -592,7 +590,7 @@ def reset_employee_password(emp_id: int):
 
     data = request.get_json(silent=True) or {}
     raw_password = str(data.get("password", "")).strip()
-    send_email = bool(data.get("send_email", True))
+    send_email = bool(data.get("send_email", False))
     if raw_password and len(raw_password) < 8:
         return jsonify({"error": "Password must be at least 8 characters"}), 400
     new_pw = raw_password or secrets.token_urlsafe(9)
@@ -612,9 +610,10 @@ def reset_employee_password(emp_id: int):
             )
         conn.commit()
         log_audit("HR_PASSWORD_RESET", existing["email"], {"id": emp_id})
-        email_status = (
-            send_welcome_email(
-                existing.get("private_email"),
+        email_status = "skipped"
+        if send_email and existing.get("private_email"):
+            email_status, _ = send_welcome_email(
+                existing["private_email"],
                 existing["name"],
                 existing["email"],
                 new_pw,
@@ -622,9 +621,6 @@ def reset_employee_password(emp_id: int):
                 existing["department"],
                 "Password Reset",
             )
-            if send_email
-            else "skipped: email notification disabled"
-        )
         return jsonify({
             "id": emp_id,
             "email": existing["email"],
@@ -698,20 +694,11 @@ def rehire_employee(emp_id: int):
             new_pw = raw_password or secrets.token_urlsafe(9)
             cur.execute(
                 "UPDATE employees SET status = 'nieuw', role = %s, department = %s, private_email = %s, "
-                "password_hash = %s, offboarded_at = NULL, workspace_id = NULL WHERE id = %s",
+                "password_hash = %s, offboarded_at = NULL, workspace_id = NULL, welcome_email_sent_at = NULL WHERE id = %s",
                 (role, department, private_email, generate_password_hash(new_pw), emp_id),
             )
         conn.commit()
         log_audit("HR_REHIRE_REQUEST", existing["email"], {"role": role, "department": department, "has_private_email": bool(private_email)})
-        email_status = send_welcome_email(
-            private_email,
-            existing["name"],
-            existing["email"],
-            new_pw,
-            role,
-            department,
-            "Employee Rehire",
-        )
         return jsonify({
             "id": emp_id,
             "name": existing["name"],
@@ -721,7 +708,6 @@ def rehire_employee(emp_id: int):
             "department": department,
             "status": "nieuw",
             "temporary_password": new_pw,
-            "email_status": email_status,
         }), 200
     finally:
         conn.close()
@@ -777,6 +763,33 @@ def run_lifecycle_sync():
                     pass
         if proc.returncode != 0:
             return jsonify({"error": "Lifecycle dry-run failed", "stderr": proc.stderr[-500:], "actions": actions}), 500
+
+        # Preview AWS SES welcome emails for pending 'nieuw' hires with a private_email
+        region, ses_from, portal_url = get_ses_config()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT name, email, private_email, role, department FROM employees "
+                    "WHERE status = 'nieuw' AND private_email IS NOT NULL AND private_email <> '' "
+                    "AND welcome_email_sent_at IS NULL ORDER BY id ASC"
+                )
+                pending_mails = cur.fetchall()
+            for emp in pending_mails:
+                actions.append({
+                    "action": "PREVIEW_WELCOME_EMAIL",
+                    "target_employee": emp["email"],
+                    "details": {
+                        "provider": f"AWS SES ({region})",
+                        "from_sender": ses_from or "NOT_CONFIGURED (/innovatech/cs3/ses_from_email)",
+                        "to_private_email": emp["private_email"],
+                        "portal_url": portal_url,
+                        "status": "Will issue temporary password & send on Run Live",
+                    },
+                })
+        finally:
+            conn.close()
+
         log_audit("LIFECYCLE_SYNC_DRY_RUN", "SYSTEM", {"actions_count": len(actions)})
         return jsonify({"dry_run": True, "actions": actions}), 200
 
@@ -824,16 +837,60 @@ unset DB_PASSWORD
     )
     ssm_cmd_id = resp["Command"]["CommandId"]
     log_audit("LIFECYCLE_SYNC_LIVE_DISPATCHED", "SYSTEM", {"runner_id": runner_id, "ssm_command_id": ssm_cmd_id})
+
+    actions = [
+        {
+            "action": "DISPATCH_FULL_LIFECYCLE_AND_WORKSPACES",
+            "target_employee": "ALL_PENDING",
+            "details": {"runner_id": runner_id, "ssm_command_id": ssm_cmd_id},
+        }
+    ]
+
+    # Issue fresh temporary Portal credentials & send AWS SES welcome emails for pending 'nieuw' hires
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, name, email, private_email, role, department FROM employees "
+                "WHERE status = 'nieuw' AND private_email IS NOT NULL AND private_email <> '' "
+                "AND welcome_email_sent_at IS NULL ORDER BY id ASC"
+            )
+            pending_mails = cur.fetchall()
+            for emp in pending_mails:
+                fresh_pw = secrets.token_urlsafe(9)
+                mail_state, mail_details = send_welcome_email(
+                    emp["private_email"],
+                    emp["name"],
+                    emp["email"],
+                    fresh_pw,
+                    emp["role"],
+                    emp["department"],
+                    "Account Provisioned",
+                )
+                if mail_state == "sent":
+                    cur.execute(
+                        "UPDATE employees SET password_hash = %s, welcome_email_sent_at = UTC_TIMESTAMP() WHERE id = %s",
+                        (generate_password_hash(fresh_pw), emp["id"]),
+                    )
+                    actions.append({
+                        "action": "WELCOME_EMAIL_SENT",
+                        "target_employee": emp["email"],
+                        "details": mail_details,
+                    })
+                else:
+                    actions.append({
+                        "action": "WELCOME_EMAIL_FAILED" if mail_state == "failed" else "WELCOME_EMAIL_SKIPPED",
+                        "target_employee": emp["email"],
+                        "details": mail_details,
+                    })
+        conn.commit()
+    finally:
+        conn.close()
+
     return jsonify({
         "dry_run": False,
         "ssm_command_id": ssm_cmd_id,
-        "actions": [
-            {
-                "action": "DISPATCH_FULL_LIFECYCLE_AND_WORKSPACES",
-                "target_employee": "ALL_PENDING",
-                "details": {"runner_id": runner_id, "ssm_command_id": ssm_cmd_id},
-            }
-        ],
+        "actions": actions,
     }), 200
 
 

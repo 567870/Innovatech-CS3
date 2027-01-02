@@ -6,14 +6,16 @@
   <title>Innovatech — HR Self-Service Portal</title>
   <style>
     :root {
-      --bg: #f3f6fc;
-      --surface: #ffffff;
-      --border: #e2e8f0;
+      --bg: #eef2f7;
+      --surface: rgba(255, 255, 255, 0.92);
+      --surface-solid: #ffffff;
+      --border: rgba(148, 163, 184, 0.28);
       --text: #0f172a;
       --muted: #64748b;
-      --primary: #4f46e5;
-      --primary-hover: #4338ca;
-      --primary-soft: #eef2ff;
+      --primary: #059669;
+      --primary-hover: #047857;
+      --slate-btn: #0f172a;
+      --slate-btn-hover: #1e293b;
       --danger: #e11d48;
       --danger-hover: #be123c;
       --ok-bg: #d1fae5;
@@ -24,7 +26,7 @@
       --info-text: #0369a1;
       --gray-bg: #f1f5f9;
       --gray-text: #475569;
-      --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -6px rgba(15, 23, 42, 0.06);
+      --shadow-card: 0 2px 6px rgba(15, 23, 42, 0.04), 0 12px 30px -10px rgba(15, 23, 42, 0.08);
     }
     * { box-sizing: border-box; }
     html, body { max-width: 100%; overflow-x: hidden; }
@@ -33,69 +35,71 @@
       margin: 0;
       color: var(--text);
       background:
-        radial-gradient(900px 420px at 15% -80px, rgba(79, 70, 229, 0.09), transparent 70%),
-        radial-gradient(700px 360px at 88% -60px, rgba(14, 165, 233, 0.08), transparent 70%),
-        var(--bg);
+        radial-gradient(960px 440px at 10% -90px, rgba(16, 185, 129, 0.12), transparent 68%),
+        radial-gradient(840px 400px at 90% -80px, rgba(14, 165, 233, 0.10), transparent 68%),
+        linear-gradient(180deg, #e8edf5 0%, #f1f5f9 100%);
+      min-height: 100vh;
       -webkit-font-smoothing: antialiased;
     }
 
-    /* Executive Top Hero Banner */
+    /* Sleek Glass & Slate Top Bar */
     header {
-      position: relative;
-      overflow: hidden;
+      position: sticky;
+      top: 0;
+      z-index: 40;
       background:
-        radial-gradient(650px 260px at 85% -40%, rgba(99, 102, 241, 0.38), transparent 70%),
-        radial-gradient(500px 220px at 12% 120%, rgba(14, 165, 233, 0.22), transparent 65%),
-        linear-gradient(125deg, #090d1a 0%, #172554 52%, #312e81 100%);
+        radial-gradient(580px 220px at 88% -30%, rgba(16, 185, 129, 0.22), transparent 70%),
+        radial-gradient(480px 200px at 12% 130%, rgba(56, 189, 248, 0.15), transparent 65%),
+        rgba(10, 17, 32, 0.92);
+      backdrop-filter: blur(14px);
       color: #fff;
-      padding: 18px clamp(16px, 3vw, 34px);
+      padding: 15px clamp(16px, 3vw, 34px);
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
       gap: 14px;
       border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-      box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.45);
+      box-shadow: 0 12px 32px -12px rgba(9, 13, 26, 0.55);
     }
     .brand { display: flex; align-items: center; gap: 14px; }
     .brand-icon {
-      width: 42px; height: 42px; border-radius: 12px;
-      background: linear-gradient(135deg, rgba(255,255,255,0.18), rgba(255,255,255,0.06));
-      border: 1px solid rgba(255, 255, 255, 0.22);
+      width: 40px; height: 40px; border-radius: 11px;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(15, 23, 42, 0.6));
+      border: 1px solid rgba(52, 211, 153, 0.35);
       display: flex; align-items: center; justify-content: center;
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.25);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.22);
       flex-shrink: 0;
     }
-    .brand-text { display: flex; flex-direction: column; gap: 3px; }
+    .brand-text { display: flex; flex-direction: column; gap: 2px; }
     .brand-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .brand strong { font-size: 19px; font-weight: 700; letter-spacing: -0.025em; color: #fff; }
+    .brand strong { font-size: 18px; font-weight: 700; letter-spacing: -0.025em; color: #fff; }
     .env-tag {
       font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
-      padding: 3px 8px; border-radius: 999px;
-      background: rgba(99, 102, 241, 0.28); color: #e0e7ff;
-      border: 1px solid rgba(165, 180, 252, 0.3);
+      padding: 3px 9px; border-radius: 999px;
+      background: rgba(16, 185, 129, 0.2); color: #a7f3d0;
+      border: 1px solid rgba(52, 211, 153, 0.32);
     }
-    .brand span.sub { font-size: 12px; color: #cbd5e1; opacity: 0.9; }
+    .brand span.sub { font-size: 12px; color: #94a3b8; }
     .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .user-chip {
       font-size: 12px; font-weight: 600; color: #f8fafc;
-      background: rgba(255, 255, 255, 0.1);
-      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       padding: 6px 12px; border-radius: 999px;
-      backdrop-filter: blur(8px);
     }
     .badge-btn {
       padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 600;
-      border: 1px solid rgba(255,255,255,0.22); cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.2); cursor: pointer;
       display: inline-flex; align-items: center; gap: 7px;
-      backdrop-filter: blur(8px); transition: transform 0.12s, background 0.15s;
+      transition: transform 0.12s, background 0.15s;
     }
     .badge-btn::before {
       content: ""; width: 7px; height: 7px; border-radius: 50%; background: #fff; display: inline-block;
     }
-    .badge-btn.ok { background: rgba(16, 185, 129, 0.22); color: #d1fae5; border-color: rgba(52, 211, 153, 0.45); }
+    .badge-btn.ok { background: rgba(16, 185, 129, 0.2); color: #d1fae5; border-color: rgba(52, 211, 153, 0.45); }
     .badge-btn.ok::before { background: #34d399; box-shadow: 0 0 8px #34d399; }
-    .badge-btn.ok:hover { background: rgba(16, 185, 129, 0.34); transform: translateY(-1px); }
+    .badge-btn.ok:hover { background: rgba(16, 185, 129, 0.32); transform: translateY(-1px); }
     .badge-btn.err { background: rgba(225, 29, 72, 0.28); color: #ffe4e6; border-color: rgba(251, 113, 133, 0.5); }
     .badge-btn.err::before { background: #fb7185; }
     .btn-header-out {
@@ -107,26 +111,27 @@
 
     main { width: 100%; max-width: 1320px; margin: 26px auto; padding: 0 clamp(12px, 2.5vw, 24px) 54px; }
     .login-wrap { max-width: 430px; margin: 48px auto; }
-    .login-card { padding: 28px 28px 24px; border-top: 4px solid var(--primary); }
+    .login-card { padding: 30px 30px 24px; border-top: 4px solid var(--primary); }
     .login-head { text-align: center; margin-bottom: 20px; }
     .login-logo {
       width: 48px; height: 48px; border-radius: 14px; margin: 0 auto 12px;
-      background: linear-gradient(135deg, #4f46e5, #0ea5e9);
+      background: linear-gradient(135deg, #0f172a, #059669);
       display: flex; align-items: center; justify-content: center;
-      box-shadow: 0 8px 18px -4px rgba(79, 70, 229, 0.4);
+      box-shadow: 0 10px 20px -6px rgba(5, 150, 105, 0.45);
     }
     .login-foot {
       margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border);
       text-align: center; font-size: 11px; color: var(--muted);
     }
 
-    /* Executive KPI Cards */
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 22px; }
+    /* Executive Glass KPI Cards */
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 20px; }
     .kpi {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      background: var(--surface); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: 14px;
       padding: 16px 18px; box-shadow: var(--shadow-card); position: relative; overflow: hidden;
     }
-    .kpi::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--primary); }
+    .kpi::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: #0f172a; }
     .kpi.kpi-info::before { background: #0284c7; }
     .kpi.kpi-ok::before { background: #059669; }
     .kpi.kpi-arch::before { background: #64748b; }
@@ -134,43 +139,56 @@
     .kpi .value { font-size: 28px; font-weight: 800; margin-top: 6px; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 
     .card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
-      padding: 22px 24px; margin-bottom: 20px; box-shadow: var(--shadow-card);
+      background: var(--surface); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: 15px;
+      padding: 22px 24px; margin-bottom: 18px; box-shadow: var(--shadow-card);
     }
     .card-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
     h2 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.015em; color: var(--text); }
     .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .onboard-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+      gap: 14px;
+      align-items: end;
+    }
     .stack { display: flex; flex-direction: column; gap: 12px; }
-    .field { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 150px; }
-    .field label { font-size: 12px; font-weight: 600; color: #475569; }
-    input, select, button { padding: 9px 12px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 13px; background: #fff; color: var(--text); }
-    input:focus, select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15); }
+    .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .field label {
+      font-size: 12px; font-weight: 600; color: #334155;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    input, select, button {
+      height: 40px; padding: 8px 12px; border-radius: 9px;
+      border: 1px solid #cbd5e1; font-size: 13px; background: #fff; color: var(--text);
+    }
+    input:focus, select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.16); }
     button {
-      background: linear-gradient(180deg, #4f46e5 0%, #4338ca 100%);
+      background: linear-gradient(180deg, #059669 0%, #047857 100%);
       color: #fff; border: none; cursor: pointer; font-weight: 600;
       transition: transform 0.1s, box-shadow 0.15s, background 0.15s;
-      box-shadow: 0 1px 2px rgba(79, 70, 229, 0.25);
+      box-shadow: 0 2px 6px rgba(5, 150, 105, 0.28);
     }
-    button:hover { background: linear-gradient(180deg, #4338ca 0%, #3730a3 100%); box-shadow: 0 4px 12px rgba(79, 70, 229, 0.25); }
+    button:hover { background: linear-gradient(180deg, #047857 0%, #065f46 100%); box-shadow: 0 5px 14px rgba(5, 150, 105, 0.3); }
     button:active { transform: translateY(1px); }
-    button.secondary { background: #334155; color: #fff; box-shadow: none; }
-    button.secondary:hover { background: #1e293b; box-shadow: none; }
+    button.secondary { background: var(--slate-btn); color: #fff; box-shadow: none; }
+    button.secondary:hover { background: var(--slate-btn-hover); box-shadow: none; }
     button.outline { background: #fff; color: var(--text); border: 1px solid #cbd5e1; box-shadow: none; }
     button.outline:hover { background: #f8fafc; box-shadow: none; }
-    button.danger { background: linear-gradient(180deg, #e11d48 0%, #be123c 100%); color: #fff; }
+    button.danger { background: linear-gradient(180deg, #e11d48 0%, #be123c 100%); color: #fff; box-shadow: none; }
     button.danger:hover { background: linear-gradient(180deg, #be123c 0%, #9f1239 100%); }
 
     /* Segmented Pill Tabs */
     .nav-tabs {
       display: inline-flex; gap: 4px; margin-bottom: 18px; padding: 4px;
-      background: #e2e8f0; border-radius: 11px; flex-wrap: wrap;
+      background: rgba(203, 213, 225, 0.55); border: 1px solid var(--border); border-radius: 11px; flex-wrap: wrap;
     }
     .tab-btn {
-      padding: 8px 16px; border-radius: 8px; border: none; box-shadow: none;
+      height: 36px; padding: 6px 16px; border-radius: 8px; border: none; box-shadow: none;
       background: transparent; color: #475569; font-weight: 600; font-size: 13px;
     }
-    .tab-btn:hover { background: rgba(255,255,255,0.55); color: var(--text); box-shadow: none; }
-    .tab-btn.active { background: #fff; color: var(--primary); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12); }
+    .tab-btn:hover { background: rgba(255,255,255,0.65); color: var(--text); box-shadow: none; }
+    .tab-btn.active { background: #0f172a; color: #fff; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18); }
 
     /* Responsive Auto-Fit Table + Initials Avatars */
     table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
@@ -187,8 +205,8 @@
     .emp-cell { display: flex; align-items: center; gap: 10px; }
     .avatar {
       width: 32px; height: 32px; border-radius: 999px; flex-shrink: 0;
-      background: linear-gradient(135deg, #e0e7ff, #dbeafe); color: #3730a3;
-      border: 1px solid #c7d2fe; font-size: 11px; font-weight: 800;
+      background: linear-gradient(135deg, #0f172a, #065f46); color: #ecfdf5;
+      border: 1px solid rgba(52, 211, 153, 0.35); font-size: 11px; font-weight: 800;
       display: inline-flex; align-items: center; justify-content: center; letter-spacing: 0.02em;
     }
     .sub-email { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
@@ -201,7 +219,7 @@
 
     /* Options Dropdown */
     .opts-wrap { position: relative; display: inline-block; }
-    .opts-btn { padding: 6px 12px; font-size: 12px; background: #fff; color: var(--text); border: 1px solid #cbd5e1; box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+    .opts-btn { height: 32px; padding: 4px 12px; font-size: 12px; background: #fff; color: var(--text); border: 1px solid #cbd5e1; box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
     .opts-btn:hover { background: #f8fafc; border-color: #94a3b8; box-shadow: none; }
     .opts-menu {
       position: absolute; right: 0; top: 100%; margin-top: 4px; min-width: 160px;
@@ -209,7 +227,7 @@
       box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16); z-index: 30; overflow: hidden;
     }
     .opts-menu button {
-      width: 100%; text-align: left; background: #fff; color: var(--text); box-shadow: none;
+      width: 100%; height: auto; text-align: left; background: #fff; color: var(--text); box-shadow: none;
       padding: 10px 13px; border-radius: 0; font-size: 12px; font-weight: 600; border-bottom: 1px solid #f1f5f9;
     }
     .opts-menu button:last-child { border-bottom: none; }
@@ -217,12 +235,26 @@
     .opts-menu button.danger-item { color: var(--danger); }
     .opts-menu button.danger-item:hover { background: #fff1f2; }
 
-    /* Sync Bar & Modals */
-    .sync-card-accent { border-left: 4px solid var(--primary); }
+    /* Sleek Dark Slate Sync Console Card */
+    .sync-card {
+      background: linear-gradient(125deg, #0f172a 0%, #1e293b 70%, #064e3b 100%);
+      color: #f8fafc;
+      border: 1px solid rgba(52, 211, 153, 0.25);
+    }
+    .sync-card h2 { color: #fff; }
+    .sync-sub { font-size: 12px; color: #cbd5e1; margin-top: 4px; display: block; }
     .sync-bar { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
-    .btn-dryrun { padding: 11px 22px; font-size: 14px; border-radius: 9px; }
-    .btn-live-sm { padding: 7px 13px; font-size: 12px; border-radius: 8px; background: #fff; color: var(--danger); border: 1px solid #fecdd3; box-shadow: none; }
+    .btn-dryrun { height: 42px; padding: 0 24px; font-size: 14px; border-radius: 9px; }
+    .btn-live-sm {
+      height: 34px; padding: 0 14px; font-size: 12px; border-radius: 8px;
+      background: rgba(225, 29, 72, 0.16); color: #fda4af; border: 1px solid rgba(251, 113, 133, 0.45); box-shadow: none;
+    }
     .btn-live-sm:hover { background: var(--danger); color: #fff; border-color: var(--danger); box-shadow: none; }
+    .sync-results {
+      margin-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.12);
+      padding-top: 14px; background: rgba(255, 255, 255, 0.96);
+      color: var(--text); border-radius: 10px; padding: 14px;
+    }
     .modal-backdrop { position: fixed; inset: 0; background: rgba(9, 13, 26, 0.6); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
     .modal { background: #fff; border-radius: 14px; padding: 24px; width: 100%; max-width: 460px; box-shadow: 0 20px 44px rgba(15, 23, 42, 0.28); border: 1px solid var(--border); }
     .cred-box { background: #ecfdf5; border: 1px solid #6ee7b7; border-radius: 10px; padding: 12px 15px; margin-top: 12px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -236,7 +268,7 @@
     }
     .profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 18px; }
     .cmd-box { background: #0f172a; color: #e2e8f0; padding: 11px 13px; border-radius: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; }
-    .sync-results { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+    .sync-results-bar { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
     #feedback, #loginError, #pwFeedback { margin-top: 10px; font-size: 13px; font-weight: 600; min-height: 18px; }
     #loginError { color: var(--danger); }
     .hidden { display: none !important; }
@@ -294,7 +326,7 @@
         <form class="stack" onsubmit="handleLogin(event)">
           <div class="field">
             <label for="loginEmail">Work Email</label>
-            <input id="loginEmail" type="email" placeholder="hr@innovatech.nl or firstname.surname@innovatech.nl" required />
+            <input id="loginEmail" type="email" placeholder="hr@innovatech.nl" required />
           </div>
           <div class="field">
             <label for="loginPassword">Password</label>
@@ -327,22 +359,22 @@
           <div class="card-header">
             <h2>Onboard New Employee</h2>
           </div>
-          <form class="row" onsubmit="onboardEmployee(event)">
+          <form class="onboard-grid" onsubmit="onboardEmployee(event)" autocomplete="off">
             <div class="field">
               <label for="empFirstName">First Name</label>
-              <input id="empFirstName" placeholder="e.g. Daan" oninput="updateAutoEmail()" required />
+              <input id="empFirstName" placeholder="Daan" autocomplete="off" oninput="updateAutoEmail()" required />
             </div>
             <div class="field">
               <label for="empSurname">Surname</label>
-              <input id="empSurname" placeholder="e.g. Bakker" oninput="updateAutoEmail()" required />
+              <input id="empSurname" placeholder="Bakker" autocomplete="off" oninput="updateAutoEmail()" required />
             </div>
             <div class="field">
               <label for="empEmail">Work Email</label>
-              <input id="empEmail" type="email" placeholder="daan.bakker@innovatech.nl" oninput="emailManuallyEdited = true" required />
+              <input id="empEmail" type="email" placeholder="daan.bakker@innovatech.nl" autocomplete="off" oninput="emailManuallyEdited = true" required />
             </div>
             <div class="field">
-              <label for="empPrivateEmail">Private Email (Welcome Note)</label>
-              <input id="empPrivateEmail" type="email" placeholder="personal@gmail.com (optional)" />
+              <label for="empPrivateEmail">Private Email</label>
+              <input id="empPrivateEmail" type="email" placeholder="name@example.com" autocomplete="off" />
             </div>
             <div class="field">
               <label for="empRole">Role</label>
@@ -356,26 +388,26 @@
               </select>
             </div>
             <div class="field">
-              <label for="empDept">Department (Auto)</label>
+              <label for="empDept">Department</label>
               <input id="empDept" value="Engineering" readonly style="background:#f8fafc;color:#334155;" required />
             </div>
             <div class="field">
-              <label for="empInitPassword">Portal Password (Optional)</label>
-              <input id="empInitPassword" type="password" placeholder="Auto-generate if empty" minlength="8" />
+              <label for="empInitPassword">Portal Password</label>
+              <input id="empInitPassword" type="password" placeholder="Auto-generated if blank" autocomplete="new-password" minlength="8" />
             </div>
-            <div class="field" style="flex:0; min-width:auto; align-self:flex-end;">
-              <button type="submit">Add Employee</button>
+            <div class="field">
+              <button type="submit" style="width:100%;">Add Employee</button>
             </div>
           </form>
           <div id="feedback"></div>
           <div id="credBanner" class="cred-box hidden"></div>
         </div>
 
-        <div class="card">
+        <div class="card sync-card">
           <div class="sync-bar">
             <div>
               <h2>Identity &amp; Access Sync</h2>
-              <span style="font-size:12px;color:#64748b;">Preview planned AWS IAM &amp; Workspace changes safely with Dry Run before applying live.</span>
+              <span class="sync-sub">Dry Run previews AWS IAM, EC2 Workspaces &amp; SES Welcome Emails. Run Live applies changes &amp; sends emails.</span>
             </div>
             <div class="row">
               <button class="btn-dryrun" type="button" onclick="runLifecycle(true)">Dry Run</button>
@@ -522,8 +554,8 @@
             <input id="editEmail" type="email" required />
           </div>
           <div class="field">
-            <label for="editPrivateEmail">Private Email (Welcome / Reset Notices)</label>
-            <input id="editPrivateEmail" type="email" placeholder="personal@gmail.com (optional)" />
+            <label for="editPrivateEmail">Private Email</label>
+            <input id="editPrivateEmail" type="email" placeholder="name@example.com" autocomplete="off" />
           </div>
           <div class="field">
             <label for="editRole">Role</label>
@@ -537,7 +569,7 @@
             </select>
           </div>
           <div class="field">
-            <label for="editDept">Department (Auto)</label>
+            <label for="editDept">Department</label>
             <input id="editDept" readonly style="background:#f8fafc;color:#334155;" required />
           </div>
           <div id="editWarn" style="font-size:12px;color:#92400e;"></div>
@@ -557,8 +589,8 @@
         <form class="stack" onsubmit="submitResetPassword(event)">
           <input type="hidden" id="resetPwId" />
           <div class="field">
-            <label for="resetPwInput">New Password (leave blank to auto-generate)</label>
-            <input id="resetPwInput" type="password" minlength="8" placeholder="Auto-generate secure password" />
+            <label for="resetPwInput">New Password</label>
+            <input id="resetPwInput" type="password" minlength="8" placeholder="Auto-generated if blank" autocomplete="new-password" />
           </div>
           <div class="row" style="justify-content:flex-end;">
             <button type="button" class="secondary" onclick="closeResetPwModal()">Cancel</button>
@@ -587,16 +619,16 @@
             </select>
           </div>
           <div class="field">
-            <label for="rehireDept">Department (Auto)</label>
+            <label for="rehireDept">Department</label>
             <input id="rehireDept" readonly style="background:#f8fafc;color:#334155;" required />
           </div>
           <div class="field">
-            <label for="rehirePrivateEmail">Private Email (Welcome Note)</label>
-            <input id="rehirePrivateEmail" type="email" placeholder="personal@gmail.com (optional)" />
+            <label for="rehirePrivateEmail">Private Email</label>
+            <input id="rehirePrivateEmail" type="email" placeholder="name@example.com" autocomplete="off" />
           </div>
           <div class="field">
-            <label for="rehirePassword">New Portal Password (leave blank to auto-generate)</label>
-            <input id="rehirePassword" type="password" minlength="8" placeholder="Auto-generate secure password" />
+            <label for="rehirePassword">New Portal Password</label>
+            <input id="rehirePassword" type="password" minlength="8" placeholder="Auto-generated if blank" autocomplete="new-password" />
           </div>
           <div class="row" style="justify-content:flex-end;">
             <button type="button" class="secondary" onclick="closeRehireModal()">Cancel</button>
@@ -710,25 +742,17 @@
       el.style.color = isError ? "#dc2626" : "#15803d";
     }
 
-    function showCredentialBanner(email, tempPw, emailStatus = "", privateEmail = "") {
+    function showCredentialBanner(email, tempPw) {
       lastTempPassword = tempPw;
       const box = document.getElementById("credBanner");
       box.classList.remove("hidden");
-      let emailNote = "(Share securely; shown once)";
-      if (emailStatus === "sent" && privateEmail) {
-        emailNote = `(Welcome email sent to ${privateEmail})`;
-      } else if (emailStatus && emailStatus.startsWith("failed:")) {
-        emailNote = `(Welcome email failed: ${emailStatus.replace(/^failed:\s*/, "")} — share password manually)`;
-      } else if (privateEmail && emailStatus) {
-        emailNote = `(${emailStatus})`;
-      }
       box.innerHTML = `
         <div>
           <strong>Portal Credentials Ready for ${escapeHtml(email)}:</strong>
           <code style="background:#fff;padding:2px 6px;border-radius:4px;border:1px solid #86efac;">${escapeHtml(tempPw)}</code>
-          <span style="font-size:12px;color:#166534;">${escapeHtml(emailNote)}</span>
+          <span style="font-size:12px;color:#166534;">Welcome email is sent when you click Run Live.</span>
         </div>
-        <button type="button" class="outline" style="padding:5px 10px;font-size:12px;" onclick="navigator.clipboard?.writeText(lastTempPassword)">Copy Password</button>`;
+        <button type="button" class="outline" style="height:32px;padding:4px 10px;font-size:12px;" onclick="navigator.clipboard?.writeText(lastTempPassword)">Copy Password</button>`;
     }
 
     async function handleLogin(event) {
@@ -1017,11 +1041,8 @@
       });
       const data = await res.json();
       if (!res.ok) return setMessage(data.error || "Could not create employee", true);
-      const mailSummary = data.email_status === "sent"
-        ? ` — welcome email sent to ${data.private_email}`
-        : (data.private_email ? ` (${data.email_status})` : "");
-      setMessage(`Added ${data.name} (${data.email})${mailSummary}`);
-      if (data.temporary_password) showCredentialBanner(data.email, data.temporary_password, data.email_status, data.private_email);
+      setMessage(`Added ${data.name} (${data.email}) — run Dry Run to preview or Run Live to provision & send welcome email.`);
+      if (data.temporary_password) showCredentialBanner(data.email, data.temporary_password);
       event.target.reset();
       emailManuallyEdited = false;
       syncDepartmentFromRole();
@@ -1095,11 +1116,8 @@
       const data = await res.json();
       if (!res.ok) { alert(data.error || "Reset failed"); return; }
       closeResetPwModal();
-      showCredentialBanner(data.email, data.temporary_password, data.email_status, data.private_email);
-      const mailNote = data.email_status === "sent"
-        ? ` — emailed to ${data.private_email}`
-        : (data.private_email ? ` (${data.email_status})` : "");
-      setMessage(`Updated Portal password for ${data.email}${mailNote}`);
+      showCredentialBanner(data.email, data.temporary_password);
+      setMessage(`Updated Portal password for ${data.email}`);
     }
 
     async function changeMyPassword(event) {
@@ -1164,11 +1182,8 @@
       if (!res.ok) { alert(data.error || "Rehire failed"); return; }
       closeRehireModal();
       switchTab("directory");
-      const mailNote = data.email_status === "sent"
-        ? ` Welcome email sent to ${data.private_email}.`
-        : (data.private_email ? ` (${data.email_status})` : "");
-      setMessage(`Rehired ${data.name} (${data.email}) — run Dry Run / Run Live to restore IAM & Workspace.${mailNote}`);
-      if (data.temporary_password) showCredentialBanner(data.email, data.temporary_password, data.email_status, data.private_email);
+      setMessage(`Rehired ${data.name} (${data.email}) — run Dry Run / Run Live to restore IAM, Workspace & Welcome Email.`);
+      if (data.temporary_password) showCredentialBanner(data.email, data.temporary_password);
       loadEmployees();
     }
 
@@ -1203,17 +1218,23 @@
         box.innerHTML = `<span style="font-size:13px;color:#dc2626;font-weight:600;">${escapeHtml(data.error || "Sync failed")}</span>`;
         return;
       }
-      const rows = (data.actions || []).map((a) => `
+      const rows = (data.actions || []).map((a) => {
+        let badge = "";
+        if (a.action === "PREVIEW_WELCOME_EMAIL") badge = `style="color:#0369a1;font-weight:700;"`;
+        else if (a.action === "WELCOME_EMAIL_SENT") badge = `style="color:#059669;font-weight:700;"`;
+        else if (a.action === "WELCOME_EMAIL_FAILED") badge = `style="color:#dc2626;font-weight:700;"`;
+        return `
         <tr>
-          <td><code>${escapeHtml(a.action)}</code></td>
+          <td><code ${badge}>${escapeHtml(a.action)}</code></td>
           <td>${escapeHtml(a.target_employee)}</td>
           <td><code>${escapeHtml(JSON.stringify(a.details || {}))}</code></td>
-        </tr>`).join("");
+        </tr>`;
+      }).join("");
       box.innerHTML = `
-        <div style="font-size:13px;font-weight:700;margin-bottom:8px;color:${dryRun ? "#1d4ed8" : "#15803d"};">
+        <div style="font-size:13px;font-weight:700;margin-bottom:8px;color:${dryRun ? "#0369a1" : "#059669"};">
           ${dryRun
-            ? "Dry Run Preview (No AWS Changes Made)"
-            : "Live Sync Dispatched (Creating IAM Users & Ubuntu EC2 Workspaces — auto-refreshing in 60s...)"}
+            ? "Dry Run Preview (IAM, Workspaces & Welcome Email Preview — No Changes Sent)"
+            : "Live Sync Dispatched (IAM, Workspaces & SES Welcome Emails — Refreshing in 60s)"}
         </div>
         <table>
           <thead><tr><th>Action</th><th>Employee</th><th>Details</th></tr></thead>

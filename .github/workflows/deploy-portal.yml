@@ -38,7 +38,7 @@ jobs:
             PORTAL_PUBLIC_URL="http://${ALB_DNS}"
           fi
           B64_SMTP_SECRET=$(PORTAL_PUBLIC_URL="$PORTAL_PUBLIC_URL" python3 - << 'PYEOF'
-          import base64, json, os, subprocess, sys
+          import base64, json, os, subprocess
 
           def get_opt(name, default=""):
               try:
@@ -51,9 +51,11 @@ jobs:
               except Exception:
                   return default
 
-          smtp_pw = get_opt("/innovatech/cs3/smtp_password")
-          if smtp_pw:
-              print(f"::add-mask::{smtp_pw}", file=sys.stderr)
+          ses_from = (
+              get_opt("/innovatech/cs3/ses_from_email")
+              or get_opt("/innovatech/cs3/smtp_from")
+              or get_opt("/innovatech/cs3/smtp_user")
+          )
 
           secret_obj = {
               "apiVersion": "v1",
@@ -61,11 +63,7 @@ jobs:
               "metadata": {"name": "hr-smtp-secret", "namespace": "hr-portal"},
               "type": "Opaque",
               "stringData": {
-                  "SMTP_HOST": get_opt("/innovatech/cs3/smtp_host"),
-                  "SMTP_PORT": get_opt("/innovatech/cs3/smtp_port", "587"),
-                  "SMTP_USER": get_opt("/innovatech/cs3/smtp_user"),
-                  "SMTP_PASSWORD": smtp_pw,
-                  "SMTP_FROM": get_opt("/innovatech/cs3/smtp_from"),
+                  "SES_FROM_EMAIL": ses_from,
                   "PORTAL_PUBLIC_URL": os.environ.get("PORTAL_PUBLIC_URL") or get_opt("/innovatech/cs3/portal_url"),
               },
           }
