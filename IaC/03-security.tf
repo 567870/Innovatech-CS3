@@ -408,7 +408,11 @@ resource "aws_iam_role_policy" "runner_least_privilege" {
         Action = [
           "ec2:CreateTags"
         ]
-        Resource = "arn:aws:ec2:${var.aws_region}:*:instance/*"
+        Resource = [
+          "arn:aws:ec2:${var.aws_region}:*:instance/*",
+          "arn:aws:ec2:${var.aws_region}:*:volume/*",
+          "arn:aws:ec2:${var.aws_region}:*:network-interface/*"
+        ]
         Condition = {
           StringEquals = {
             "ec2:CreateAction" = "RunInstances"

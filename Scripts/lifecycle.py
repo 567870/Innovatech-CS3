@@ -625,14 +625,18 @@ class TerraformWorkspaceManager:
             self._initialized = True
 
     def _run_tf(self, args: List[str]) -> str:
-        result = subprocess.run(
-            ["terraform", *args],
-            cwd=str(self.tf_dir),
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return result.stdout.strip()
+        try:
+            result = subprocess.run(
+                ["terraform", *args],
+                cwd=str(self.tf_dir),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            return result.stdout.strip()
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or exc.stdout or str(exc)).strip()
+            raise RuntimeError(f"terraform {args[0]} failed (rc={exc.returncode}): {detail[-700:]}") from exc
 
     def wait_until_hardened(self, instance_id: str, timeout_s: int = 420) -> Dict[str, Any]:
         """Poll workspace via AWS SSM until Ansible baseline (UFW, xRDP, ready marker) passes."""
@@ -760,7 +764,7 @@ def reconcile(
             audit.record(
                 email,
                 "EMPLOYEE_RECONCILE_ERROR",
-                {"emp_id": emp_id, "error": str(exc).strip()[:200]},
+                {"emp_id": emp_id, "error": str(exc).strip()[:800]},
             )
 
 
