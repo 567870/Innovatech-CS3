@@ -37,6 +37,10 @@ spec:
                 secretKeyRef:
                   name: hr-db-secret
                   key: DB_PASSWORD
+          envFrom:
+            - secretRef:
+                name: hr-smtp-secret
+                optional: true
           resources:
             requests:
               cpu: "100m"

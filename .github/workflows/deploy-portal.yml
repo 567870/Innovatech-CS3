@@ -32,6 +32,46 @@ jobs:
           echo "Target k3s-Server: $K3S_ID"
 
           B64_K8S=$(tar czf - -C Portal k8s | base64 | tr -d '\n')
+          ALB_DNS=$(aws elbv2 describe-load-balancers --region eu-central-1 --names main-alb --query "LoadBalancers[0].DNSName" --output text 2>/dev/null || true)
+          PORTAL_PUBLIC_URL=""
+          if [ -n "$ALB_DNS" ] && [ "$ALB_DNS" != "None" ]; then
+            PORTAL_PUBLIC_URL="http://${ALB_DNS}"
+          fi
+          B64_SMTP_SECRET=$(PORTAL_PUBLIC_URL="$PORTAL_PUBLIC_URL" python3 - << 'PYEOF'
+          import base64, json, os, subprocess, sys
+
+          def get_opt(name, default=""):
+              try:
+                  val = subprocess.check_output(
+                      ["aws", "ssm", "get-parameter", "--region", "eu-central-1", "--name", name, "--with-decryption", "--query", "Parameter.Value", "--output", "text"],
+                      stderr=subprocess.DEVNULL,
+                      text=True,
+                  ).strip()
+                  return "" if val == "None" else val
+              except Exception:
+                  return default
+
+          smtp_pw = get_opt("/innovatech/cs3/smtp_password")
+          if smtp_pw:
+              print(f"::add-mask::{smtp_pw}", file=sys.stderr)
+
+          secret_obj = {
+              "apiVersion": "v1",
+              "kind": "Secret",
+              "metadata": {"name": "hr-smtp-secret", "namespace": "hr-portal"},
+              "type": "Opaque",
+              "stringData": {
+                  "SMTP_HOST": get_opt("/innovatech/cs3/smtp_host"),
+                  "SMTP_PORT": get_opt("/innovatech/cs3/smtp_port", "587"),
+                  "SMTP_USER": get_opt("/innovatech/cs3/smtp_user"),
+                  "SMTP_PASSWORD": smtp_pw,
+                  "SMTP_FROM": get_opt("/innovatech/cs3/smtp_from"),
+                  "PORTAL_PUBLIC_URL": os.environ.get("PORTAL_PUBLIC_URL") or get_opt("/innovatech/cs3/portal_url"),
+              },
+          }
+          print(base64.b64encode(json.dumps(secret_obj).encode("utf-8")).decode("ascii"))
+          PYEOF
+          )
 
           cat << SCRIPT > /tmp/remote_deploy.sh
           set -eu
@@ -47,6 +87,8 @@ jobs:
             --from-literal=DB_PASSWORD="\${DB_PASSWORD}" \
             --dry-run=client -o yaml | kubectl apply -f -
           unset DB_PASSWORD
+
+          echo "${B64_SMTP_SECRET}" | base64 -d | kubectl apply -f -
 
           kubectl apply -f /tmp/cs3-portal/k8s/
           kubectl rollout restart deployment/hr-api -n hr-portal

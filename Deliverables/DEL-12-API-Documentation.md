@@ -123,15 +123,16 @@ Returns all employees (for `hr-admin`/`admin`) or only the matching employee rec
 ---
 
 ### 3.4 Onboard Employee (Joiner) — `POST /api/employees`
-Creates a new employee record with `status = 'nieuw'`, hashes their optional or auto-generated Portal password (`password_hash`), returns `temporary_password` once in the `201` response, and emits an `HR_ONBOARD_REQUEST` UTC JSON audit log.
+Creates a new employee record with `status = 'nieuw'`, optionally stores `private_email`, hashes their optional or auto-generated Portal password (`password_hash`), returns `temporary_password` once in the `201` response, attempts to send an automated SMTP welcome email (`WELCOME_EMAIL_SENT` / `WELCOME_EMAIL_FAILED`) if `private_email` and `hr-smtp-secret` are configured, and emits an `HR_ONBOARD_REQUEST` UTC JSON audit log.
 
 - **Headers:** `Authorization: Bearer <hr-admin-token>`, `Content-Type: application/json`
-- **Request Body:** (`first_name` + `surname` or `name`; optional `password` >= 8 chars; UI auto-generates `email` and `department`)
+- **Request Body:** (`first_name` + `surname` or `name`; optional `private_email`; optional `password` >= 8 chars; UI auto-generates `email` and `department`)
   ```json
   {
     "first_name": "Sara",
     "surname": "Klaassen",
     "email": "sara.klaassen@innovatech.nl",
+    "private_email": "sara.private@example.com",
     "department": "Human Resources",
     "role": "hr-specialist",
     "password": ""
@@ -144,8 +145,10 @@ Creates a new employee record with `status = 'nieuw'`, hashes their optional or 
       "id": 7,
       "name": "Sara Klaassen",
       "email": "sara.klaassen@innovatech.nl",
+      "private_email": "sara.private@example.com",
       "status": "nieuw",
-      "temporary_password": "<generated-or-provided-once>"
+      "temporary_password": "<generated-or-provided-once>",
+      "email_status": "sent"
     }
     ```
   - `400 Bad Request` — Missing required field, invalid `role`, or password `< 8` characters
@@ -155,7 +158,7 @@ Creates a new employee record with `status = 'nieuw'`, hashes their optional or 
 ---
 
 ### 3.5 Update Employee Profile, Role & Department — `PUT /api/employees/<int:emp_id>`
-Updates `name`, `email`, `role`, and `department` for an existing employee (used by the UI `Options ▾ → Edit Details` modal) and emits an `HR_EMPLOYEE_UPDATED` UTC JSON audit log.
+Updates `name`, `email`, `private_email`, `role`, and `department` for an existing active/onboarding employee (used by the UI `Options ▾ → Edit Details` modal; blocked for `vertrekt`/`uit_dienst`) and emits an `HR_EMPLOYEE_UPDATED` UTC JSON audit log.
 
 - **Headers:** `Authorization: Bearer <hr-admin-token>`, `Content-Type: application/json`
 - **Request Body:**
@@ -163,6 +166,7 @@ Updates `name`, `email`, `role`, and `department` for an existing employee (used
   {
     "name": "Sara Van Dijk",
     "email": "sara.vandijk@innovatech.nl",
+    "private_email": "sara.private@example.com",
     "role": "software-engineer",
     "department": "Engineering"
   }
@@ -172,16 +176,10 @@ Updates `name`, `email`, `role`, and `department` for an existing employee (used
   - `400 Bad Request` (`Valid name, email, department, and role are required`)
   - `403 Forbidden` (`Forbidden: hr-admin role required`)
   - `404 Not Found` (`Employee not found`)
-
-### 3.6b Rehire Archived Employee — `POST /api/employees/<int:emp_id>/rehire`
-Reactivates an archived (`uit_dienst`) employee back to `'nieuw'`, resets `offboarded_at` / `workspace_id`, optionally updates `role`/`department`, generates a new `temporary_password`, and emits `HR_REHIRE_REQUEST` to Loki so `Scripts/lifecycle.py` restores their IAM group memberships and provisions a fresh workspace.
-
-- **Headers:** `Authorization: Bearer <hr-admin-token>`, `Content-Type: application/json`
-- **Responses:** `200 OK` (with `temporary_password`), `400 Bad Request` (`Only archived employees can be rehired.`), `403 Forbidden`, `404 Not Found`.
   - `409 Conflict` (`Another employee already uses that email address`)
 
 ### 3.5b Reset Employee Portal Password — `POST /api/employees/<int:emp_id>/reset-password`
-Allows `hr-admin` to set or auto-generate a new temporary Portal password for an active/onboarding employee (`HR_PASSWORD_RESET` audit event; blocked for `uit_dienst` archived employees).
+Allows `hr-admin` to set or auto-generate a new temporary Portal password for an active/onboarding employee (`HR_PASSWORD_RESET` audit event; blocked for `uit_dienst` archived employees) and automatically emails the reset credentials to `private_email` when configured (`send_email` defaults to `true`).
 
 ---
 
@@ -202,7 +200,7 @@ Transitions an employee's `status` to `'vertrekt'` for downstream revocation by 
   - `404 Not Found` (`Employee not found`)
 
 ### 3.6b Rehire Archived Employee — `POST /api/employees/<int:emp_id>/rehire`
-Reactivates an archived (`uit_dienst`) employee back to `'nieuw'`, resets `offboarded_at` / `workspace_id`, optionally updates `role`/`department`, generates a new `temporary_password`, and emits `HR_REHIRE_REQUEST` to Loki so `Scripts/lifecycle.py` restores their IAM group memberships and provisions a fresh workspace.
+Reactivates an archived (`uit_dienst`) employee back to `'nieuw'`, resets `offboarded_at` / `workspace_id`, optionally updates `role`/`department`/`private_email`, generates a new `temporary_password`, triggers SMTP welcome email delivery if `private_email` and SMTP are configured (`email_status`), and emits `HR_REHIRE_REQUEST` to Loki so `Scripts/lifecycle.py` restores their IAM group memberships and provisions a fresh workspace.
 
 - **Headers:** `Authorization: Bearer <hr-admin-token>`, `Content-Type: application/json`
 - **Responses:** `200 OK` (with `temporary_password`), `400 Bad Request` (`Only archived employees can be rehired.`), `403 Forbidden`, `404 Not Found`.

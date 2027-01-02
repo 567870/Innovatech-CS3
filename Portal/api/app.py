@@ -1,10 +1,13 @@
 """Innovatech Solutions (CS3) - HR Self-Service Portal Backend API."""
 
 from datetime import datetime, timezone
+from email.message import EmailMessage
 import hmac
 import json
 import os
 import secrets
+import smtplib
+import ssl
 import subprocess
 import sys
 import time
@@ -83,6 +86,7 @@ def init_schema() -> None:
                     id INT AUTO_INCREMENT PRIMARY KEY,
                     name VARCHAR(255) NOT NULL,
                     email VARCHAR(255) NOT NULL UNIQUE,
+                    private_email VARCHAR(255) NULL,
                     department VARCHAR(100) NOT NULL,
                     role VARCHAR(50) NOT NULL,
                     password_hash VARCHAR(255) NULL,
@@ -96,6 +100,9 @@ def init_schema() -> None:
             cur.execute("SHOW COLUMNS FROM employees LIKE 'password_hash'")
             if not cur.fetchone():
                 cur.execute("ALTER TABLE employees ADD COLUMN password_hash VARCHAR(255) NULL AFTER role")
+            cur.execute("SHOW COLUMNS FROM employees LIKE 'private_email'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE employees ADD COLUMN private_email VARCHAR(255) NULL AFTER email")
         conn.commit()
     finally:
         conn.close()
@@ -110,6 +117,88 @@ def serialize_row(row: dict) -> dict:
             continue
         out[k] = v.isoformat() + "Z" if isinstance(v, datetime) else v
     return out
+
+
+def is_valid_email(value: str) -> bool:
+    """Basic syntax validation for corporate and private email addresses."""
+    if not value or any(ch.isspace() for ch in value) or value.count("@") != 1:
+        return False
+    local, domain = value.split("@", 1)
+    return bool(local) and "." in domain and not domain.startswith(".") and not domain.endswith(".")
+
+
+def send_welcome_email(
+    recipient: str,
+    full_name: str,
+    work_email: str,
+    temp_password: str,
+    role: str,
+    department: str,
+    event_label: str = "New Onboarding",
+) -> str:
+    """Send onboarding/reset credentials to the employee's private email via SMTP."""
+    if not recipient:
+        return "skipped: no private email provided"
+
+    smtp_host = os.environ.get("SMTP_HOST", "").strip()
+    smtp_port_raw = os.environ.get("SMTP_PORT", "587").strip() or "587"
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_password = os.environ.get("SMTP_PASSWORD", "").strip()
+    smtp_from = os.environ.get("SMTP_FROM", "").strip() or smtp_user
+    portal_url = os.environ.get("PORTAL_PUBLIC_URL", "").strip() or "http://<portal-alb-url>"
+
+    if not (smtp_host and smtp_user and smtp_password):
+        return "skipped: SMTP not configured in Kubernetes secret hr-smtp-secret"
+
+    msg = EmailMessage()
+    msg["Subject"] = f"Welcome to Innovatech Solutions — Your HR Portal Account ({event_label})"
+    msg["From"] = f"Innovatech HR Operations <{smtp_from}>"
+    msg["To"] = recipient
+    msg.set_content(
+        f"Hello {full_name},\n\n"
+        f"Welcome to Innovatech Solutions! Your digital employee account has been created ({event_label}).\n\n"
+        f"Account Details:\n"
+        f"  - HR Portal URL:      {portal_url}\n"
+        f"  - Work Email:         {work_email}\n"
+        f"  - Temporary Password: {temp_password}\n"
+        f"  - Department:         {department}\n"
+        f"  - Assigned Role:      {role}\n\n"
+        f"Next Steps:\n"
+        f"1. Sign in to the HR Self-Service Portal using your Work Email and Temporary Password.\n"
+        f"2. Open 'My Profile' and change your temporary password immediately.\n"
+        f"3. Once IT runs Identity & Access Sync, your managed Ubuntu EC2 Workspace ID will appear in your profile.\n\n"
+        f"Best regards,\n"
+        f"Innovatech Solutions — People Operations & Cloud Platform Team\n"
+    )
+
+    try:
+        port = int(smtp_port_raw)
+        ctx = ssl.create_default_context()
+        if port == 465:
+            with smtplib.SMTP_SSL(smtp_host, port, timeout=12, context=ctx) as server:
+                server.login(smtp_user, smtp_password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(smtp_host, port, timeout=12) as server:
+                server.ehlo()
+                server.starttls(context=ctx)
+                server.ehlo()
+                server.login(smtp_user, smtp_password)
+                server.send_message(msg)
+        log_audit(
+            "WELCOME_EMAIL_SENT",
+            work_email,
+            {"private_email": recipient, "event": event_label, "smtp_host": smtp_host},
+        )
+        return "sent"
+    except Exception as exc:
+        err_msg = str(exc).strip().replace("\n", " ")[:180]
+        log_audit(
+            "WELCOME_EMAIL_FAILED",
+            work_email,
+            {"private_email": recipient, "event": event_label, "smtp_host": smtp_host, "error": err_msg},
+        )
+        return f"failed: {err_msg}"
 
 
 def authenticate_request():
@@ -374,15 +463,18 @@ def create_employee():
     surname = str(data.get("surname", "")).strip()
     name = str(data.get("name", "")).strip() or f"{first_name} {surname}".strip()
     email = str(data.get("email", "")).strip().lower()
+    private_email = str(data.get("private_email", "")).strip().lower() or None
     department = str(data.get("department", "")).strip()
     role = str(data.get("role", "")).strip().lower()
     raw_password = str(data.get("password", "")).strip()
 
-    if not name or not email or not department or role not in ALLOWED_ROLES:
+    if not name or not is_valid_email(email) or not department or role not in ALLOWED_ROLES:
         return jsonify({
             "error": "Invalid input. Required: first_name & surname (or name), email, department, and valid role.",
             "allowed_roles": sorted(ALLOWED_ROLES),
         }), 400
+    if private_email and not is_valid_email(private_email):
+        return jsonify({"error": "Invalid private email address format."}), 400
     if raw_password and len(raw_password) < 8:
         return jsonify({"error": "Initial password must be at least 8 characters."}), 400
 
@@ -393,19 +485,24 @@ def create_employee():
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO employees (name, email, department, role, password_hash, status) "
-                "VALUES (%s, %s, %s, %s, %s, 'nieuw')",
-                (name, email, department, role, pw_hash),
+                "INSERT INTO employees (name, email, private_email, department, role, password_hash, status) "
+                "VALUES (%s, %s, %s, %s, %s, %s, 'nieuw')",
+                (name, email, private_email, department, role, pw_hash),
             )
             new_id = cur.lastrowid
         conn.commit()
-        log_audit("HR_ONBOARD_REQUEST", email, {"role": role, "department": department})
+        log_audit("HR_ONBOARD_REQUEST", email, {"role": role, "department": department, "has_private_email": bool(private_email)})
+        email_status = send_welcome_email(
+            private_email, name, email, initial_password, role, department, "New Onboarding"
+        )
         return jsonify({
             "id": new_id,
             "name": name,
             "email": email,
+            "private_email": private_email,
             "status": "nieuw",
             "temporary_password": initial_password,
+            "email_status": email_status,
         }), 201
     except pymysql.err.IntegrityError:
         with conn.cursor() as cur:
@@ -433,7 +530,7 @@ def update_employee(emp_id: int):
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT name, email, role, department, status FROM employees WHERE id = %s", (emp_id,))
+            cur.execute("SELECT name, email, private_email, role, department, status FROM employees WHERE id = %s", (emp_id,))
             existing = cur.fetchone()
             if not existing:
                 return jsonify({"error": "Employee not found"}), 404
@@ -444,15 +541,21 @@ def update_employee(emp_id: int):
 
             name = str(data.get("name", existing["name"])).strip()
             email = str(data.get("email", existing["email"])).strip().lower()
+            if "private_email" in data:
+                private_email = str(data.get("private_email") or "").strip().lower() or None
+            else:
+                private_email = existing.get("private_email")
             role = str(data.get("role", existing["role"])).strip().lower()
             department = str(data.get("department", existing["department"])).strip()
 
-            if not name or not email or "@" not in email or role not in ALLOWED_ROLES or not department:
+            if not name or not is_valid_email(email) or role not in ALLOWED_ROLES or not department:
                 return jsonify({"error": "Valid name, email, department, and role are required"}), 400
+            if private_email and not is_valid_email(private_email):
+                return jsonify({"error": "Invalid private email address format"}), 400
 
             cur.execute(
-                "UPDATE employees SET name = %s, email = %s, role = %s, department = %s WHERE id = %s",
-                (name, email, role, department, emp_id),
+                "UPDATE employees SET name = %s, email = %s, private_email = %s, role = %s, department = %s WHERE id = %s",
+                (name, email, private_email, role, department, emp_id),
             )
         conn.commit()
         log_audit(
@@ -463,12 +566,14 @@ def update_employee(emp_id: int):
                 "new_name": name,
                 "new_role": role,
                 "department": department,
+                "has_private_email": bool(private_email),
             },
         )
         return jsonify({
             "id": emp_id,
             "name": name,
             "email": email,
+            "private_email": private_email,
             "role": role,
             "department": department,
         }), 200
@@ -487,6 +592,7 @@ def reset_employee_password(emp_id: int):
 
     data = request.get_json(silent=True) or {}
     raw_password = str(data.get("password", "")).strip()
+    send_email = bool(data.get("send_email", True))
     if raw_password and len(raw_password) < 8:
         return jsonify({"error": "Password must be at least 8 characters"}), 400
     new_pw = raw_password or secrets.token_urlsafe(9)
@@ -494,7 +600,7 @@ def reset_employee_password(emp_id: int):
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT email, status FROM employees WHERE id = %s", (emp_id,))
+            cur.execute("SELECT name, email, private_email, role, department, status FROM employees WHERE id = %s", (emp_id,))
             existing = cur.fetchone()
             if not existing:
                 return jsonify({"error": "Employee not found"}), 404
@@ -506,7 +612,26 @@ def reset_employee_password(emp_id: int):
             )
         conn.commit()
         log_audit("HR_PASSWORD_RESET", existing["email"], {"id": emp_id})
-        return jsonify({"id": emp_id, "email": existing["email"], "temporary_password": new_pw}), 200
+        email_status = (
+            send_welcome_email(
+                existing.get("private_email"),
+                existing["name"],
+                existing["email"],
+                new_pw,
+                existing["role"],
+                existing["department"],
+                "Password Reset",
+            )
+            if send_email
+            else "skipped: email notification disabled"
+        )
+        return jsonify({
+            "id": emp_id,
+            "email": existing["email"],
+            "private_email": existing.get("private_email"),
+            "temporary_password": new_pw,
+            "email_status": email_status,
+        }), 200
     finally:
         conn.close()
 
@@ -550,7 +675,7 @@ def rehire_employee(emp_id: int):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT name, email, role, department, status FROM employees WHERE id = %s",
+                "SELECT name, email, private_email, role, department, status FROM employees WHERE id = %s",
                 (emp_id,),
             )
             existing = cur.fetchone()
@@ -561,25 +686,42 @@ def rehire_employee(emp_id: int):
 
             role = str(data.get("role", existing["role"])).strip().lower()
             department = str(data.get("department", existing["department"])).strip()
+            if "private_email" in data:
+                private_email = str(data.get("private_email") or "").strip().lower() or None
+            else:
+                private_email = existing.get("private_email")
             if role not in ALLOWED_ROLES or not department:
                 return jsonify({"error": "Valid role and department are required"}), 400
+            if private_email and not is_valid_email(private_email):
+                return jsonify({"error": "Invalid private email address format"}), 400
 
             new_pw = raw_password or secrets.token_urlsafe(9)
             cur.execute(
-                "UPDATE employees SET status = 'nieuw', role = %s, department = %s, "
+                "UPDATE employees SET status = 'nieuw', role = %s, department = %s, private_email = %s, "
                 "password_hash = %s, offboarded_at = NULL, workspace_id = NULL WHERE id = %s",
-                (role, department, generate_password_hash(new_pw), emp_id),
+                (role, department, private_email, generate_password_hash(new_pw), emp_id),
             )
         conn.commit()
-        log_audit("HR_REHIRE_REQUEST", existing["email"], {"role": role, "department": department})
+        log_audit("HR_REHIRE_REQUEST", existing["email"], {"role": role, "department": department, "has_private_email": bool(private_email)})
+        email_status = send_welcome_email(
+            private_email,
+            existing["name"],
+            existing["email"],
+            new_pw,
+            role,
+            department,
+            "Employee Rehire",
+        )
         return jsonify({
             "id": emp_id,
             "name": existing["name"],
             "email": existing["email"],
+            "private_email": private_email,
             "role": role,
             "department": department,
             "status": "nieuw",
             "temporary_password": new_pw,
+            "email_status": email_status,
         }), 200
     finally:
         conn.close()

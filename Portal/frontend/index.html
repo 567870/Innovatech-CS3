@@ -315,10 +315,6 @@
         <div class="kpi kpi-ok"><div class="label">Active</div><div class="value" id="kpiActief">0</div></div>
         <div class="kpi kpi-arch"><div class="label">Archived (GDPR)</div><div class="value" id="kpiArchived">0</div></div>
       </div>
-        <div class="kpi"><div class="label">Onboarding</div><div class="value" id="kpiNieuw">0</div></div>
-        <div class="kpi"><div class="label">Active</div><div class="value" id="kpiActief">0</div></div>
-        <div class="kpi"><div class="label">Archived (GDPR)</div><div class="value" id="kpiArchived">0</div></div>
-      </div>
 
       <div class="nav-tabs">
         <button id="tabDirBtn" class="tab-btn active" type="button" onclick="switchTab('directory')">Employee Directory (0)</button>
@@ -343,6 +339,10 @@
             <div class="field">
               <label for="empEmail">Work Email</label>
               <input id="empEmail" type="email" placeholder="daan.bakker@innovatech.nl" oninput="emailManuallyEdited = true" required />
+            </div>
+            <div class="field">
+              <label for="empPrivateEmail">Private Email (Welcome Note)</label>
+              <input id="empPrivateEmail" type="email" placeholder="personal@gmail.com (optional)" />
             </div>
             <div class="field">
               <label for="empRole">Role</label>
@@ -522,6 +522,10 @@
             <input id="editEmail" type="email" required />
           </div>
           <div class="field">
+            <label for="editPrivateEmail">Private Email (Welcome / Reset Notices)</label>
+            <input id="editPrivateEmail" type="email" placeholder="personal@gmail.com (optional)" />
+          </div>
+          <div class="field">
             <label for="editRole">Role</label>
             <select id="editRole" onchange="syncEditDepartment()">
               <option value="software-engineer">Software Engineer</option>
@@ -585,6 +589,10 @@
           <div class="field">
             <label for="rehireDept">Department (Auto)</label>
             <input id="rehireDept" readonly style="background:#f8fafc;color:#334155;" required />
+          </div>
+          <div class="field">
+            <label for="rehirePrivateEmail">Private Email (Welcome Note)</label>
+            <input id="rehirePrivateEmail" type="email" placeholder="personal@gmail.com (optional)" />
           </div>
           <div class="field">
             <label for="rehirePassword">New Portal Password (leave blank to auto-generate)</label>
@@ -702,15 +710,23 @@
       el.style.color = isError ? "#dc2626" : "#15803d";
     }
 
-    function showCredentialBanner(email, tempPw) {
+    function showCredentialBanner(email, tempPw, emailStatus = "", privateEmail = "") {
       lastTempPassword = tempPw;
       const box = document.getElementById("credBanner");
       box.classList.remove("hidden");
+      let emailNote = "(Share securely; shown once)";
+      if (emailStatus === "sent" && privateEmail) {
+        emailNote = `(Welcome email sent to ${privateEmail})`;
+      } else if (emailStatus && emailStatus.startsWith("failed:")) {
+        emailNote = `(Welcome email failed: ${emailStatus.replace(/^failed:\s*/, "")} — share password manually)`;
+      } else if (privateEmail && emailStatus) {
+        emailNote = `(${emailStatus})`;
+      }
       box.innerHTML = `
         <div>
           <strong>Portal Credentials Ready for ${escapeHtml(email)}:</strong>
           <code style="background:#fff;padding:2px 6px;border-radius:4px;border:1px solid #86efac;">${escapeHtml(tempPw)}</code>
-          <span style="font-size:12px;color:#166534;">(Share securely; shown once)</span>
+          <span style="font-size:12px;color:#166534;">${escapeHtml(emailNote)}</span>
         </div>
         <button type="button" class="outline" style="padding:5px 10px;font-size:12px;" onclick="navigator.clipboard?.writeText(lastTempPassword)">Copy Password</button>`;
     }
@@ -921,7 +937,7 @@
             return `
               <tr>
                 <td class="col-id" data-label="ID">#${Number(emp.id)}</td>
-                <td class="col-emp" data-label="Employee"><div class="emp-cell"><span class="avatar">${escapeHtml(initialsOf(emp.name))}</span><div><strong>${escapeHtml(emp.name)}</strong><span class="sub-email">${escapeHtml(emp.email)}</span></div></div></td>
+                <td class="col-emp" data-label="Employee"><div class="emp-cell"><span class="avatar">${escapeHtml(initialsOf(emp.name))}</span><div><strong>${escapeHtml(emp.name)}</strong><span class="sub-email">${escapeHtml(emp.email)}${emp.private_email ? " · " + escapeHtml(emp.private_email) : ""}</span></div></div></td>
                 <td class="col-dept" data-label="Department">${escapeHtml(emp.department)}</td>
                 <td class="col-role" data-label="Role">${escapeHtml(roleLabel)}</td>
                 <td class="col-status" data-label="Status"><span class="pill ${escapeHtml(emp.status)}">${escapeHtml(statusText)}</span></td>
@@ -989,6 +1005,7 @@
         first_name: document.getElementById("empFirstName").value.trim(),
         surname: document.getElementById("empSurname").value.trim(),
         email: document.getElementById("empEmail").value.trim(),
+        private_email: document.getElementById("empPrivateEmail").value.trim(),
         department: document.getElementById("empDept").value.trim(),
         role: document.getElementById("empRole").value,
         password: document.getElementById("empInitPassword").value.trim(),
@@ -1000,8 +1017,11 @@
       });
       const data = await res.json();
       if (!res.ok) return setMessage(data.error || "Could not create employee", true);
-      setMessage(`Added ${data.name} (${data.email})`);
-      if (data.temporary_password) showCredentialBanner(data.email, data.temporary_password);
+      const mailSummary = data.email_status === "sent"
+        ? ` — welcome email sent to ${data.private_email}`
+        : (data.private_email ? ` (${data.email_status})` : "");
+      setMessage(`Added ${data.name} (${data.email})${mailSummary}`);
+      if (data.temporary_password) showCredentialBanner(data.email, data.temporary_password, data.email_status, data.private_email);
       event.target.reset();
       emailManuallyEdited = false;
       syncDepartmentFromRole();
@@ -1014,6 +1034,7 @@
       document.getElementById("editEmpId").value = emp.id;
       document.getElementById("editName").value = emp.name;
       document.getElementById("editEmail").value = emp.email;
+      document.getElementById("editPrivateEmail").value = emp.private_email || "";
       document.getElementById("editRole").value = emp.role;
       syncEditDepartment();
       document.getElementById("editWarn").textContent = emp.status === "actief"
@@ -1032,6 +1053,7 @@
       const payload = {
         name: document.getElementById("editName").value.trim(),
         email: document.getElementById("editEmail").value.trim(),
+        private_email: document.getElementById("editPrivateEmail").value.trim(),
         role: document.getElementById("editRole").value,
         department: document.getElementById("editDept").value.trim(),
       };
@@ -1073,8 +1095,11 @@
       const data = await res.json();
       if (!res.ok) { alert(data.error || "Reset failed"); return; }
       closeResetPwModal();
-      showCredentialBanner(data.email, data.temporary_password);
-      setMessage(`Updated Portal password for ${data.email}`);
+      showCredentialBanner(data.email, data.temporary_password, data.email_status, data.private_email);
+      const mailNote = data.email_status === "sent"
+        ? ` — emailed to ${data.private_email}`
+        : (data.private_email ? ` (${data.email_status})` : "");
+      setMessage(`Updated Portal password for ${data.email}${mailNote}`);
     }
 
     async function changeMyPassword(event) {
@@ -1112,6 +1137,7 @@
       document.getElementById("rehireTarget").textContent = `Reactivate ${emp.name} (${emp.email}) as Onboarding ('nieuw') for IAM & Workspace provisioning.`;
       document.getElementById("rehireRole").value = emp.role;
       syncRehireDepartment();
+      document.getElementById("rehirePrivateEmail").value = emp.private_email || "";
       document.getElementById("rehirePassword").value = "";
       document.getElementById("rehireModal").classList.remove("hidden");
     }
@@ -1126,6 +1152,7 @@
       const payload = {
         role: document.getElementById("rehireRole").value,
         department: document.getElementById("rehireDept").value.trim(),
+        private_email: document.getElementById("rehirePrivateEmail").value.trim(),
         password: document.getElementById("rehirePassword").value.trim(),
       };
       const res = await fetch(`/api/employees/${id}/rehire`, {
@@ -1137,8 +1164,11 @@
       if (!res.ok) { alert(data.error || "Rehire failed"); return; }
       closeRehireModal();
       switchTab("directory");
-      setMessage(`Rehired ${data.name} (${data.email}) — run Dry Run / Run Live to restore IAM & Workspace.`);
-      if (data.temporary_password) showCredentialBanner(data.email, data.temporary_password);
+      const mailNote = data.email_status === "sent"
+        ? ` Welcome email sent to ${data.private_email}.`
+        : (data.private_email ? ` (${data.email_status})` : "");
+      setMessage(`Rehired ${data.name} (${data.email}) — run Dry Run / Run Live to restore IAM & Workspace.${mailNote}`);
+      if (data.temporary_password) showCredentialBanner(data.email, data.temporary_password, data.email_status, data.private_email);
       loadEmployees();
     }
 
