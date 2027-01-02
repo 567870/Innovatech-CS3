@@ -56,7 +56,7 @@ jobs:
 
           kubectl get pods,svc,hpa,networkpolicy -n hr-portal -o wide
           echo "--- Local NodePort 30080 Health Check ---"
-          curl -sf http://127.0.0.1:30080/health && echo ""
+          curl --retry 5 --retry-delay 2 --retry-all-errors -sf http://127.0.0.1:30080/health && echo ""
           SCRIPT
 
           PARAMS=$(jq -n --rawfile script /tmp/remote_deploy.sh '{commands: [$script]}')
