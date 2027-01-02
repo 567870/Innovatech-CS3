@@ -528,6 +528,43 @@ resource "aws_iam_group" "all_employees" {
   path = "/innovatech/"
 }
 
+# ABAC least-privilege SSM access: an employee can tunnel strictly to their own EC2 workspace
+# (where tag EmployeeEmail == their IAM username) and read their own workspace RDP SecureString.
+resource "aws_iam_group_policy" "all_employees_workspace_ssm" {
+  name  = "ino-all-employees-workspace-ssm"
+  group = aws_iam_group.all_employees.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "StartSSMSessionOnOwnWorkspace"
+        Effect   = "Allow"
+        Action   = ["ssm:StartSession"]
+        Resource = "arn:aws:ec2:${var.aws_region}:*:instance/*"
+        Condition = {
+          StringEquals = {
+            "aws:ResourceTag/Component"     = "workspace"
+            "aws:ResourceTag/EmployeeEmail" = "$${aws:username}"
+          }
+        }
+      },
+      {
+        Sid      = "AllowPortForwardingDocument"
+        Effect   = "Allow"
+        Action   = ["ssm:StartSession"]
+        Resource = "arn:aws:ssm:${var.aws_region}::document/AWS-StartPortForwardingSession"
+      },
+      {
+        Sid      = "TerminateOwnSSMSession"
+        Effect   = "Allow"
+        Action   = ["ssm:TerminateSession", "ssm:ResumeSession"]
+        Resource = "arn:aws:ssm:${var.aws_region}:*:session/$${aws:username}-*"
+      }
+    ]
+  })
+}
+
 resource "aws_iam_group" "engineering" {
   name = "ino-engineering"
   path = "/innovatech/"

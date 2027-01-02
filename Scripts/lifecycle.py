@@ -16,6 +16,7 @@ import secrets
 import sqlite3
 import subprocess
 import sys
+import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -628,7 +629,7 @@ class TerraformWorkspaceManager:
         return result.stdout.strip()
 
     def _store_workspace_rdp_secret(self, slug: str, raw_pw: str) -> None:
-        """Persist unique per-workspace RDP password as KMS-encrypted SSM SecureString."""
+        """Persist unique per-workspace RDP password as KMS-encrypted SSM SecureString (fail loud)."""
         try:
             import boto3
             ssm = boto3.client("ssm", region_name=self.region)
@@ -638,8 +639,52 @@ class TerraformWorkspaceManager:
                 Type="SecureString",
                 Overwrite=True,
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            raise RuntimeError(
+                f"Failed to store workspace RDP secret in SSM (/innovatech/cs3/workspaces/{slug}/rdp_password): {exc}. "
+                "Apply updated runner_least_privilege IAM policy before provisioning."
+            ) from exc
+
+    def wait_until_hardened(self, instance_id: str, timeout_s: int = 420) -> Dict[str, Any]:
+        """Poll workspace via AWS SSM until Ansible baseline (UFW, xRDP, ready marker) passes."""
+        if os.environ.get("SKIP_WORKSPACE_WAIT") == "1":
+            return {"status": "skipped_wait", "instance_id": instance_id}
+        import boto3
+        ssm = boto3.client("ssm", region_name=self.region)
+        deadline = time.time() + timeout_s
+        verify_cmd = (
+            "test -f /var/lib/innovatech-workspace-ready.json && "
+            "ufw status | grep -q 'Status: active' && "
+            "systemctl is-active --quiet xrdp && "
+            "cat /var/lib/innovatech-workspace-ready.json"
+        )
+        while time.time() < deadline:
+            info = ssm.describe_instance_information(
+                Filters=[{"Key": "InstanceIds", "Values": [instance_id]}]
+            ).get("InstanceInformationList", [])
+            if info and info[0].get("PingStatus") == "Online":
+                cmd = ssm.send_command(
+                    InstanceIds=[instance_id],
+                    DocumentName="AWS-RunShellScript",
+                    Parameters={"commands": [verify_cmd]},
+                )
+                cmd_id = cmd["Command"]["CommandId"]
+                for _ in range(10):
+                    time.sleep(3)
+                    inv = ssm.get_command_invocation(CommandId=cmd_id, InstanceId=instance_id)
+                    st = inv.get("Status")
+                    if st == "Success":
+                        raw = (inv.get("StandardOutputContent") or "{}").strip().splitlines()[-1]
+                        try:
+                            return json.loads(raw)
+                        except Exception:
+                            return {"status": "ready", "instance_id": instance_id}
+                    if st in ("Failed", "Cancelled", "TimedOut"):
+                        break
+            time.sleep(15)
+        raise RuntimeError(
+            f"Workspace {instance_id} did not pass baseline verification (ufw/xrdp/ready marker) within {timeout_s}s"
+        )
 
     def _delete_workspace_rdp_secret(self, slug: str) -> None:
         try:
@@ -817,6 +862,14 @@ def _reconcile_employee(
                     db.set_workspace_id(emp_id, ws_id)
                     db.set_provisioned_role(emp_id, role)
                     audit.record(email, "PROVISION_WORKSPACE", {"workspace_id": ws_id, "role": role})
+                    if isinstance(ws_manager, TerraformWorkspaceManager):
+                        marker = ws_manager.wait_until_hardened(ws_id)
+                        audit.record(email, "WORKSPACE_BASELINE_VERIFIED", {"workspace_id": ws_id, **marker}, is_mutation=False)
+            elif ws_manager and emp.get("workspace_id") and status == "nieuw" and not dry_run:
+                # Re-verify hardening if a prior provisioning attempt timed out before marking actief
+                if isinstance(ws_manager, TerraformWorkspaceManager):
+                    marker = ws_manager.wait_until_hardened(emp["workspace_id"])
+                    audit.record(email, "WORKSPACE_BASELINE_VERIFIED", {"workspace_id": emp["workspace_id"], **marker}, is_mutation=False)
             elif (
                 ws_manager
                 and emp.get("workspace_id")
@@ -842,6 +895,9 @@ def _reconcile_employee(
                         "REPROVISION_WORKSPACE_ROLE_CHANGE",
                         {"from_role": emp["provisioned_role"], "to_role": role, "workspace_id": ws_id},
                     )
+                    if isinstance(ws_manager, TerraformWorkspaceManager):
+                        marker = ws_manager.wait_until_hardened(ws_id)
+                        audit.record(email, "WORKSPACE_BASELINE_VERIFIED", {"workspace_id": ws_id, **marker}, is_mutation=False)
 
             if not dry_run:
                 if emp.get("provisioned_email") != email:

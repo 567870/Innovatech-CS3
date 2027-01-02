@@ -28,7 +28,10 @@ During the `DEL-14` load tests and `DEL-15` security checks, we relied on live t
 | `HighAPILatencyP95` | `histogram_quantile(0.95, sum(rate(hr_api_request_duration_seconds_bucket[2m])) by (le)) > 0.5` | `1m` | `warning` | Flags breach of `500ms` p95 SLA |
 | `HighAPIErrorRate` | `(sum(rate(hr_api_requests_total{status=~"5.."}[2m])) / clamp_min(sum(rate(hr_api_requests_total[2m])), 1)) > 0.01` | `1m` | `critical` | Flags `>1%` server-side `5xx` errors |
 
-> **Lab Monitoring Scope Note:** Stat panels in Row 1 use `or vector(0)` intentionally so zero-error periods render cleanly instead of `"No data"`, paired with `HRPortalAPIDown` / `K3sClusterNodesMissing` to guarantee real outages still trigger alerts. Automated Alertmanager notifications (Slack/Email webhooks) remain a production next step due to lab webhook/SES domain limits.
+> **Lab Monitoring Scope Note:** Stat panels in Row 1 use `or vector(0)` intentionally so zero-error periods render cleanly instead of `"No data"`, paired with `HRPortalAPIDown` / `K3sClusterNodesMissing` to guarantee real outages still trigger alerts.
+
+### 2b. Alert Delivery Status (Known Lab Gap: No Alertmanager / SNS)
+Prometheus evaluates all 6 alert rules every `5s` (`Firing` / `Pending` states are visible in **Prometheus UI → Alerts** and captured in `SS-16-alerts.png`), **but automated external alert delivery (Alertmanager / AWS SNS / Slack) is not configured in this lab** because there is no corporate Slack/Teams webhook and AWS SES remains in Sandbox mode without a verified corporate domain. In Sendcloud production, Prometheus forwards firing alerts to **Alertmanager → Slack / PagerDuty / AWS SNS** (`eu-central-1`) with Slack channel routing by `severity`.
 
 ---
 

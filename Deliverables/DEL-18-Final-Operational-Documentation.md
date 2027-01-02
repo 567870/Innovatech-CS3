@@ -44,7 +44,7 @@ This document translates the verified infrastructure (`DEL-01`–`DEL-17`) into 
 2. Click **`Dry Run`** first to preview all planned IAM, EC2 workspace, and **`PREVIEW_WELCOME_EMAIL`** actions without mutating AWS or sending emails.
 3. Click **`Run Live`** (requires password re-entry) to trigger IAM updates, dispatch Terraform/Ansible XFCE4+xRDP workspace provisioning to `GitHub-Self-Hosted-Runner`, issue fresh one-time passwords, and deliver AWS SES Welcome Emails (`WELCOME_EMAIL_SENT` / `WELCOME_EMAIL_FAILED`).
 4. Offboarding or rehiring employees opens in-portal confirmation modals (`#offboardModal` / `#rehireConfirmModal`); offboarded accounts enter `Offboarding` (`vertrekt`) with immediate login revocation and move to the **Archive** tab (`uit_dienst`) after `Run Live` completes. Editing a provisioned employee's `Work Email` queues the prior identity in `pending_cleanup_emails` so `lifecycle.py` removes the stale IAM user and Terraform workspace cleanly (`CLEANUP_STALE_IAM_USER` / `CLEANUP_STALE_WORKSPACE`).
-5. Each provisioned XFCE4/xRDP workspace receives a unique random password stored as KMS-encrypted SSM `SecureString` (`/innovatech/cs3/workspaces/<slug>/rdp_password`, visible to the employee inside **My Profile** and deleted automatically on workspace destroy).
+5. Each provisioned XFCE4/xRDP workspace receives a unique random password stored as KMS-encrypted SSM `SecureString` (`/innovatech/cs3/workspaces/<slug>/rdp_password`; retrieved by Platform/IT via SSM Parameter Store and deleted automatically on workspace destroy). If SSM storage fails before provisioning, `lifecycle.py` fails loudly (`RuntimeError`) rather than launching an inaccessible workspace, and it verifies `ufw`, `xrdp`, and `/var/lib/innovatech-workspace-ready.json` via SSM (`wait_until_hardened`) before flipping RDS `status` to `'actief'`.
 6. If an SSM command or SES delivery fails, inspect the Sync Results panel (`auto-hides in 30s`), check `/innovatech/cs3/ses_from_email` + SES verified identities in `eu-central-1` (required in SES Sandbox), or run dry-run on the runner:
    ```bash
    python3 Scripts/lifecycle.py --mode aws --provision-workspaces --dry-run
@@ -56,10 +56,15 @@ This document translates the verified infrastructure (`DEL-01`–`DEL-17`) into 
 > - **`SS-08` & `SS-10`:** Updated Glass & Slate HR Portal UI (Vertical Split, `Dry Run` / `WELCOME_EMAIL_SENT`, `@innovatech.nl` domain lock, `Workspace` IDs) and `kubectl get pods,svc,hpa -n hr-portal -o wide`.
 
 ### Runbook 3: Safe Destroy & Full Rebuild (FinOps)
-1. **Destroy:** `terraform -chdir=IaC destroy` (permanent data in Git, S3 state, GHCR images, and SSM `SecureString` parameters remains intact).
-2. **Rebuild:**
+1. **Pre-Destroy Cleanup (Mandatory):**
+   - Offboard all active employees via the HR Portal (**Offboard → Run Live**) or run `terraform destroy` inside `Scripts/workspaces/` for active workspace states first; otherwise, orphaned workspace EC2 ENIs in `private_web_1a` will block `Main-VPC` deletion.
+   - *(Optional)* Export employee records via `mysqldump` before destroying if you need to preserve historical test rows.
+2. **Destroy:** Run `terraform -chdir=IaC destroy`.
+   - **What persists:** Source code in Git, Terraform state in S3 (`tf-state-hamdan-2026-lab`), container images in GHCR, and KMS-encrypted secrets in AWS SSM Parameter Store remain intact.
+   - **What is wiped:** All EC2 instances, VPC networking, and **`main-mysql-db` (RDS)** are deleted (`skip_final_snapshot = true` is set intentionally for FinOps to prevent ongoing paid snapshot storage charges in the academic lab).
+3. **Rebuild:**
    - Run `terraform -chdir=IaC apply` (~5 min) and wait ~2 min for `innovatech-private-runner` to appear Idle in GitHub.
-   - Trigger **Deploy HR Portal to k3s** (`deploy-portal.yml`) in GitHub Actions (~1 min).
+   - Trigger **Deploy HR Portal to k3s** (`deploy-portal.yml`) in GitHub Actions (~1 min), which triggers `app.py`'s `init_schema()` to recreate the `employees` schema automatically in the fresh RDS instance.
    - Verify `curl -sf "http://<main-alb-dns>/health"` returns `{"database":"connected","status":"ok"}`.
 
 ---
