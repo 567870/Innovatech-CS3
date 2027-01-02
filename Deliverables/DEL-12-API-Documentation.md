@@ -158,7 +158,7 @@ Creates a new employee record with `status = 'nieuw'`, optionally stores `privat
 ---
 
 ### 3.5 Update Employee Profile, Role & Department — `PUT /api/employees/<int:emp_id>`
-Updates `name`, `email`, `private_email`, `role`, and `department` for an existing active/onboarding employee (used by the UI `Options ▾ → Edit Details` modal; blocked for `vertrekt`/`uit_dienst`) and emits an `HR_EMPLOYEE_UPDATED` UTC JSON audit log.
+Updates `name`, `email`, `private_email`, `role`, and `department` for an existing active/onboarding employee (used by the UI `Options ▾ → Edit Details` modal; blocked for `vertrekt`/`uit_dienst`) and emits an `HR_EMPLOYEE_UPDATED` UTC JSON audit log. If `email` changes after provisioning, `PUT` automatically queues the previous `provisioned_email` into `pending_cleanup_emails` and clears `workspace_id` so the next `Scripts/lifecycle.py` sync tears down the old IAM user and EC2 workspace cleanly before provisioning the new identity.
 
 - **Headers:** `Authorization: Bearer <hr-admin-token>`, `Content-Type: application/json`
 - **Request Body:**

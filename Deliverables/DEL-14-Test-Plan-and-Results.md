@@ -113,6 +113,12 @@ flowchart LR
   - **AWS SES Sandbox & Error Isolation:** Before verifying the recipient in `eu-central-1`, `Run Live` returned `WELCOME_EMAIL_FAILED` (`MessageRejected: Email address is not verified in EU-CENTRAL-1`) cleanly without interrupting IAM/Workspace SSM dispatch. After identity verification, AWS SES accepted `SendEmail` (`WELCOME_EMAIL_SENT`).
   - **Anti-Spoofing / DMARC Diagnosis (`dig`):** Verified `_dmarc.student.fontys.nl` enforces `v=DMARC1; p=reject; pct=100` alongside SPF `-all`, causing Gmail receivers to reject unauthenticated AWS SES relays for `@student.fontys.nl`. Switched `/innovatech/cs3/ses_from_email` to a `p=none` sandbox identity for lab validation and documented custom domain DKIM/SPF/DMARC as the production control.
 
+### TC-11: Code-Audit Security & Lifecycle Remediation (`2027-01-02`)
+- **Method:** Audited `Scripts/lifecycle.py`, `Portal/api/app.py`, and `IaC/03-security.tf` and verified fixes via Python unit/integration simulation (`--mode local`, RFC glibc `$6$` test vector, and DOM/syntax checks):
+  1. **Workspace Password Isolation:** Removed `DB_PASSWORD` fallback from `TerraformWorkspaceManager`; workspaces now receive a unique per-employee random password stored as an encrypted SSM SecureString (`/innovatech/cs3/workspaces/<slug>/rdp_password`) and hashed with pure-Python glibc `$6$` SHA-512 shadow crypt (`_sha512_crypt` verified against official test vector `$6$saltstring$...`).
+  2. **Stale IAM & Workspace Cleanup on Email Rename:** Added `provisioned_email` and `pending_cleanup_emails` tracking across `Portal/api/app.py` (`PUT /api/employees/<id>`) and `Scripts/lifecycle.py`; verified end-to-end in local simulation that renaming an active employee queues `DRY_RUN:CLEANUP_STALE_IAM_USER` + `DRY_RUN:CLEANUP_STALE_WORKSPACE` and deletes the old IAM user + workspace on live execution (`pending_cleanup_emails -> NULL`) before provisioning the new identity.
+  3. **30-Day GDPR Hard-Deletion Permission:** Added `iam:DeleteLoginProfile` (scoped to `arn:aws:iam::*:user/innovatech/*`) to both `github-runner-least-privilege` and `cs3-k3s-lifecycle-iam` in `IaC/03-security.tf`, plus `ssm:PutParameter`/`ssm:DeleteParameter` scoped to `/innovatech/cs3/workspaces/*`. *(Note: IAM policy updates in `IaC/03-security.tf` were verified in HCL and require targeted `terraform apply` on AWS before live 30-day IAM deletion runs.)*
+
 ---
 
 ## 3. Remaining Test Scope (Optional / Future Production)

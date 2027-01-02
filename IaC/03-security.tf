@@ -335,6 +335,7 @@ resource "aws_iam_role_policy" "runner_least_privilege" {
         Action = [
           "iam:CreateUser",
           "iam:DeleteUser",
+          "iam:DeleteLoginProfile",
           "iam:TagUser",
           "iam:ListGroupsForUser",
           "iam:AddUserToGroup",
@@ -348,6 +349,15 @@ resource "aws_iam_role_policy" "runner_least_privilege" {
           "arn:aws:iam::*:user/innovatech/*",
           "arn:aws:iam::*:group/innovatech/*"
         ]
+      },
+      {
+        Sid    = "RunnerWorkspaceSecrets"
+        Effect = "Allow"
+        Action = [
+          "ssm:PutParameter",
+          "ssm:DeleteParameter"
+        ]
+        Resource = "arn:aws:ssm:${var.aws_region}:*:parameter/innovatech/cs3/workspaces/*"
       },
       {
         Sid    = "RunnerWorkspaceProfilePassRole"
@@ -621,6 +631,7 @@ resource "aws_iam_role_policy" "k3s_lifecycle_iam" {
         Action = [
           "iam:CreateUser",
           "iam:DeleteUser",
+          "iam:DeleteLoginProfile",
           "iam:TagUser",
           "iam:ListGroupsForUser",
           "iam:AddUserToGroup",

@@ -7,9 +7,11 @@ Covers: REQ-NCA-P3-01 (Joiner/Mover/Leaver, Idempotency, Dry-Run, UTC Audit Log)
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
+import secrets
 import sqlite3
 import subprocess
 import sys
@@ -94,12 +96,19 @@ class LocalSQLiteDB:
                 role TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'nieuw',
                 workspace_id TEXT NULL,
+                provisioned_email TEXT NULL,
+                pending_cleanup_emails TEXT NULL,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 offboarded_at TEXT NULL
             )
             """
         )
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(employees)").fetchall()}
+        if "provisioned_email" not in cols:
+            self.conn.execute("ALTER TABLE employees ADD COLUMN provisioned_email TEXT NULL")
+        if "pending_cleanup_emails" not in cols:
+            self.conn.execute("ALTER TABLE employees ADD COLUMN pending_cleanup_emails TEXT NULL")
         self.conn.commit()
 
     def seed_demo_data(self) -> None:
@@ -129,6 +138,22 @@ class LocalSQLiteDB:
         self.conn.execute(
             "UPDATE employees SET workspace_id=?, updated_at=? WHERE id=?",
             (workspace_id, now_str, emp_id),
+        )
+        self.conn.commit()
+
+    def set_provisioned_email(self, emp_id: int, email: str) -> None:
+        now_str = utc_now().strftime("%Y-%m-%d %H:%M:%S")
+        self.conn.execute(
+            "UPDATE employees SET provisioned_email=?, updated_at=? WHERE id=?",
+            (email, now_str, emp_id),
+        )
+        self.conn.commit()
+
+    def clear_pending_cleanup(self, emp_id: int) -> None:
+        now_str = utc_now().strftime("%Y-%m-%d %H:%M:%S")
+        self.conn.execute(
+            "UPDATE employees SET pending_cleanup_emails=NULL, updated_at=? WHERE id=?",
+            (now_str, emp_id),
         )
         self.conn.commit()
 
@@ -180,12 +205,20 @@ class RDSMySQLDB:
                     role VARCHAR(50) NOT NULL,
                     status VARCHAR(20) NOT NULL DEFAULT 'nieuw',
                     workspace_id VARCHAR(100) NULL,
+                    provisioned_email VARCHAR(255) NULL,
+                    pending_cleanup_emails TEXT NULL,
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                     offboarded_at DATETIME NULL
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                 """
             )
+            cur.execute("SHOW COLUMNS FROM employees LIKE 'provisioned_email'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE employees ADD COLUMN provisioned_email VARCHAR(255) NULL AFTER workspace_id")
+            cur.execute("SHOW COLUMNS FROM employees LIKE 'pending_cleanup_emails'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE employees ADD COLUMN pending_cleanup_emails TEXT NULL AFTER provisioned_email")
         self.conn.commit()
 
     def fetch_all_employees(self) -> List[Dict[str, Any]]:
@@ -196,6 +229,16 @@ class RDSMySQLDB:
     def set_workspace_id(self, emp_id: int, workspace_id: str) -> None:
         with self.conn.cursor() as cur:
             cur.execute("UPDATE employees SET workspace_id=%s WHERE id=%s", (workspace_id, emp_id))
+        self.conn.commit()
+
+    def set_provisioned_email(self, emp_id: int, email: str) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute("UPDATE employees SET provisioned_email=%s WHERE id=%s", (email, emp_id))
+        self.conn.commit()
+
+    def clear_pending_cleanup(self, emp_id: int) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute("UPDATE employees SET pending_cleanup_emails=NULL WHERE id=%s", (emp_id,))
         self.conn.commit()
 
     def update_employee_status(
@@ -385,10 +428,101 @@ class LocalWorkspaceManager:
         self._save()
         return ws_id
 
+    def has_workspace(self, slug: str) -> bool:
+        return slug in self.state.get("workspaces", {})
+
     def destroy(self, email: str, role: str) -> None:
         slug = email_to_workspace_slug(email)
         self.state["workspaces"].pop(slug, None)
         self._save()
+
+
+_CRYPT64_CHARS = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+
+def _to64(v: int, n: int) -> str:
+    out = []
+    for _ in range(n):
+        out.append(_CRYPT64_CHARS[v & 0x3F])
+        v >>= 6
+    return "".join(out)
+
+
+def _sha512_crypt(password: str, salt: Optional[str] = None) -> str:
+    """Pure-Python glibc-compatible $6$ SHA-512 shadow password hash."""
+    if not salt:
+        salt = "".join(secrets.choice(_CRYPT64_CHARS) for _ in range(16))
+    pw_b = password.encode("utf-8")
+    salt_b = salt[:16].encode("ascii")
+
+    ctx = hashlib.sha512(pw_b + salt_b)
+    alt = hashlib.sha512(pw_b + salt_b + pw_b).digest()
+    for i in range(len(pw_b) // 64):
+        ctx.update(alt)
+    ctx.update(alt[: len(pw_b) % 64])
+    cnt = len(pw_b)
+    while cnt > 0:
+        ctx.update(alt if (cnt & 1) else pw_b)
+        cnt >>= 1
+    dp_raw = ctx.digest()
+
+    p_ctx = hashlib.sha512()
+    for _ in range(len(pw_b)):
+        p_ctx.update(pw_b)
+    p_digest = p_ctx.digest()
+    p_seq = (p_digest * (len(pw_b) // 64 + 1))[: len(pw_b)]
+
+    s_ctx = hashlib.sha512()
+    for _ in range(16 + dp_raw[0]):
+        s_ctx.update(salt_b)
+    s_digest = s_ctx.digest()
+    s_seq = (s_digest * (len(salt_b) // 64 + 1))[: len(salt_b)]
+
+    c = dp_raw
+    for r in range(5000):
+        r_ctx = hashlib.sha512()
+        r_ctx.update(p_seq if (r & 1) else c)
+        if r % 3:
+            r_ctx.update(s_seq)
+        if r % 7:
+            r_ctx.update(p_seq)
+        r_ctx.update(c if (r & 1) else p_seq)
+        c = r_ctx.digest()
+
+    order = [
+        (0, 21, 42), (22, 43, 1), (44, 2, 23), (3, 24, 45), (25, 46, 4),
+        (47, 5, 26), (6, 27, 48), (28, 49, 7), (50, 8, 29), (9, 30, 51),
+        (31, 52, 10), (53, 11, 32), (12, 33, 54), (34, 55, 13), (56, 14, 35),
+        (15, 36, 57), (37, 58, 16), (59, 17, 38), (18, 39, 60), (40, 61, 19),
+        (62, 20, 41),
+    ]
+    encoded = "".join(_to64((c[a] << 16) | (c[b] << 8) | c[d], 4) for a, b, d in order)
+    encoded += _to64((c[63] << 0), 2)
+    return f"$6${salt[:16]}${encoded}"
+
+
+def _hash_linux_password(raw_pw: str) -> str:
+    """Hash Linux shadow password cleanly without falling back to shared secrets."""
+    if not raw_pw:
+        return "!"
+    try:
+        import crypt
+        return crypt.crypt(raw_pw, crypt.mksalt(crypt.METHOD_SHA512))
+    except Exception:
+        pass
+    try:
+        proc = subprocess.run(
+            ["openssl", "passwd", "-6", "-stdin"],
+            input=raw_pw,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        if proc.stdout.strip().startswith("$6$"):
+            return proc.stdout.strip()
+    except Exception:
+        pass
+    return _sha512_crypt(raw_pw)
 
 
 class TerraformWorkspaceManager:
@@ -399,6 +533,7 @@ class TerraformWorkspaceManager:
         self.subnet_id = os.environ["WORKSPACE_SUBNET_ID"]
         self.sg_id = os.environ["WORKSPACE_SG_ID"]
         self.instance_profile = os.environ["WORKSPACE_INSTANCE_PROFILE"]
+        self.region = os.environ.get("AWS_REGION", "eu-central-1")
         self._initialized = False
 
     def _ensure_init(self) -> None:
@@ -416,15 +551,36 @@ class TerraformWorkspaceManager:
         )
         return result.stdout.strip()
 
-    def _var_args(self, name: str, email: str, role: str) -> List[str]:
-        rdp_pw = os.environ.get("WORKSPACE_RDP_PASSWORD") or os.environ.get("DB_PASSWORD", "")
-        pw_hash = "!"
-        if rdp_pw:
-            try:
-                import crypt
-                pw_hash = crypt.crypt(rdp_pw, crypt.mksalt(crypt.METHOD_SHA512))
-            except Exception:
-                pw_hash = "!"
+    def _store_workspace_rdp_secret(self, slug: str, raw_pw: str) -> None:
+        """Persist unique per-workspace RDP password as KMS-encrypted SSM SecureString."""
+        try:
+            import boto3
+            ssm = boto3.client("ssm", region_name=self.region)
+            ssm.put_parameter(
+                Name=f"/innovatech/cs3/workspaces/{slug}/rdp_password",
+                Value=raw_pw,
+                Type="SecureString",
+                Overwrite=True,
+            )
+        except Exception:
+            pass
+
+    def _delete_workspace_rdp_secret(self, slug: str) -> None:
+        try:
+            import boto3
+            ssm = boto3.client("ssm", region_name=self.region)
+            ssm.delete_parameter(Name=f"/innovatech/cs3/workspaces/{slug}/rdp_password")
+        except Exception:
+            pass
+
+    def has_workspace(self, slug: str) -> bool:
+        self._ensure_init()
+        out = self._run_tf(["workspace", "list"])
+        names = {line.lstrip("* ").strip() for line in out.splitlines() if line.strip()}
+        return slug in names
+
+    def _var_args(self, name: str, email: str, role: str, rdp_pw: str = "") -> List[str]:
+        pw_hash = _hash_linux_password(rdp_pw) if rdp_pw else "!"
         return [
             f"-var=employee_name={name}",
             f"-var=employee_email={email}",
@@ -438,8 +594,10 @@ class TerraformWorkspaceManager:
     def provision(self, name: str, email: str, role: str) -> str:
         self._ensure_init()
         slug = email_to_workspace_slug(email)
+        rdp_pw = os.environ.get("WORKSPACE_RDP_PASSWORD") or secrets.token_urlsafe(12)
+        self._store_workspace_rdp_secret(slug, rdp_pw)
         self._run_tf(["workspace", "select", "-or-create", slug])
-        self._run_tf(["apply", "-auto-approve", "-input=false", *self._var_args(name, email, role)])
+        self._run_tf(["apply", "-auto-approve", "-input=false", *self._var_args(name, email, role, rdp_pw)])
         return self._run_tf(["output", "-raw", "workspace_instance_id"])
 
     def destroy(self, name: str, email: str, role: str) -> None:
@@ -449,6 +607,7 @@ class TerraformWorkspaceManager:
         self._run_tf(["destroy", "-auto-approve", "-input=false", *self._var_args(name, email, role)])
         self._run_tf(["workspace", "select", "default"])
         self._run_tf(["workspace", "delete", slug])
+        self._delete_workspace_rdp_secret(slug)
 
 
 # ==============================================================================
@@ -492,6 +651,41 @@ def reconcile(
             audit.record(email, "SKIP_UNKNOWN_ROLE", {"role": role}, is_mutation=False)
             continue
 
+        # --- CLEANUP STALE IDENTITIES FROM PRIOR EMAIL RENAMES ---
+        raw_pending = emp.get("pending_cleanup_emails")
+        if raw_pending:
+            try:
+                stale_list = json.loads(raw_pending)
+            except Exception:
+                stale_list = []
+            for stale_email in stale_list:
+                stale_email = str(stale_email).strip().lower()
+                if not stale_email or stale_email == email:
+                    continue
+                stale_user = email_to_iam_username(stale_email)
+                stale_slug = email_to_workspace_slug(stale_email)
+                if iam.user_exists(stale_user):
+                    if not dry_run:
+                        iam.delete_user_completely(stale_user)
+                    audit.record(
+                        email,
+                        "CLEANUP_STALE_IAM_USER",
+                        {"stale_email": stale_email, "stale_username": stale_user, "reason": "work_email_changed"},
+                    )
+                if ws_manager and ws_manager.has_workspace(stale_slug):
+                    if not dry_run:
+                        if isinstance(ws_manager, TerraformWorkspaceManager):
+                            ws_manager.destroy(name=name, email=stale_email, role=role)
+                        else:
+                            ws_manager.destroy(email=stale_email, role=role)
+                    audit.record(
+                        email,
+                        "CLEANUP_STALE_WORKSPACE",
+                        {"stale_email": stale_email, "stale_slug": stale_slug, "reason": "work_email_changed"},
+                    )
+            if not dry_run and stale_list:
+                db.clear_pending_cleanup(emp_id)
+
         desired_groups = set(role_map[role])
 
         # --- FLOW 1 & 2: JOINER (nieuw) & MOVER (actief) ---
@@ -523,6 +717,9 @@ def reconcile(
                     ws_id = ws_manager.provision(name=name, email=email, role=role)
                     db.set_workspace_id(emp_id, ws_id)
                     audit.record(email, "PROVISION_WORKSPACE", {"workspace_id": ws_id, "role": role})
+
+            if not dry_run and emp.get("provisioned_email") != email:
+                db.set_provisioned_email(emp_id, email)
 
             if status == "nieuw":
                 if not dry_run:

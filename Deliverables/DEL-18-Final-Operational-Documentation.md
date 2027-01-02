@@ -43,12 +43,13 @@ This document translates the verified infrastructure (`DEL-01`–`DEL-17`) into 
 1. From the HR Portal UI (logged in as `hr@innovatech.nl`), fill **Onboard New Employee** on the left (domain suffix `@innovatech.nl` is locked; optional `Private Email` receives credentials on live sync). Clicking **Add Employee** saves to RDS only without sending email.
 2. Click **`Dry Run`** first to preview all planned IAM, EC2 workspace, and **`PREVIEW_WELCOME_EMAIL`** actions without mutating AWS or sending emails.
 3. Click **`Run Live`** (requires password re-entry) to trigger IAM updates, dispatch Terraform/Ansible XFCE4+xRDP workspace provisioning to `GitHub-Self-Hosted-Runner`, issue fresh one-time passwords, and deliver AWS SES Welcome Emails (`WELCOME_EMAIL_SENT` / `WELCOME_EMAIL_FAILED`).
-4. Offboarding or rehiring employees opens in-portal confirmation modals (`#offboardModal` / `#rehireConfirmModal`); offboarded accounts enter `Offboarding` (`vertrekt`) with immediate login revocation and move to the **Archive** tab (`uit_dienst`) after `Run Live` completes.
-5. If an SSM command or SES delivery fails, inspect the Sync Results panel (`auto-hides in 30s`), check `/innovatech/cs3/ses_from_email` + SES verified identities in `eu-central-1` (required in SES Sandbox), or run dry-run on the runner:
+4. Offboarding or rehiring employees opens in-portal confirmation modals (`#offboardModal` / `#rehireConfirmModal`); offboarded accounts enter `Offboarding` (`vertrekt`) with immediate login revocation and move to the **Archive** tab (`uit_dienst`) after `Run Live` completes. Editing a provisioned employee's `Work Email` queues the prior identity in `pending_cleanup_emails` so `lifecycle.py` removes the stale IAM user and Terraform workspace cleanly (`CLEANUP_STALE_IAM_USER` / `CLEANUP_STALE_WORKSPACE`).
+5. Each provisioned XFCE4/xRDP workspace receives a unique random password stored as KMS-encrypted SSM `SecureString` (`/innovatech/cs3/workspaces/<slug>/rdp_password`, visible to the employee inside **My Profile** and deleted automatically on workspace destroy).
+6. If an SSM command or SES delivery fails, inspect the Sync Results panel (`auto-hides in 30s`), check `/innovatech/cs3/ses_from_email` + SES verified identities in `eu-central-1` (required in SES Sandbox), or run dry-run on the runner:
    ```bash
    python3 Scripts/lifecycle.py --mode aws --provision-workspaces --dry-run
    ```
-6. Inspect Loki (`{namespace="hr-portal", app="hr-api"} | json`) for `LIFECYCLE_SYNC_*`, `WELCOME_EMAIL_*`, or `SKIP_UNKNOWN_ROLE` audit events.
+7. Inspect Loki (`{namespace="hr-portal", app="hr-api"} | json`) for `LIFECYCLE_SYNC_*`, `WELCOME_EMAIL_*`, or `SKIP_UNKNOWN_ROLE` audit events.
 
 > **[SCREENSHOT GUIDE — Paste in Sections 1 & 2]:**
 > - **`SS-03`:** AWS Console → RDS → `main-mysql-db` (Connectivity & Security showing `Publicly accessible: No`).

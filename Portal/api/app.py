@@ -104,6 +104,12 @@ def init_schema() -> None:
             cur.execute("SHOW COLUMNS FROM employees LIKE 'welcome_email_sent_at'")
             if not cur.fetchone():
                 cur.execute("ALTER TABLE employees ADD COLUMN welcome_email_sent_at DATETIME NULL AFTER workspace_id")
+            cur.execute("SHOW COLUMNS FROM employees LIKE 'provisioned_email'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE employees ADD COLUMN provisioned_email VARCHAR(255) NULL AFTER workspace_id")
+            cur.execute("SHOW COLUMNS FROM employees LIKE 'pending_cleanup_emails'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE employees ADD COLUMN pending_cleanup_emails TEXT NULL AFTER provisioned_email")
         conn.commit()
     finally:
         conn.close()
@@ -528,7 +534,11 @@ def update_employee(emp_id: int):
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT name, email, private_email, role, department, status FROM employees WHERE id = %s", (emp_id,))
+            cur.execute(
+                "SELECT name, email, private_email, role, department, status, workspace_id, provisioned_email, pending_cleanup_emails "
+                "FROM employees WHERE id = %s",
+                (emp_id,),
+            )
             existing = cur.fetchone()
             if not existing:
                 return jsonify({"error": "Employee not found"}), 404
@@ -551,9 +561,33 @@ def update_employee(emp_id: int):
             if private_email and not is_valid_email(private_email):
                 return jsonify({"error": "Invalid private email address format"}), 400
 
+            email_changed = email != existing["email"]
+            try:
+                stale_list = json.loads(existing.get("pending_cleanup_emails") or "[]")
+            except Exception:
+                stale_list = []
+            if not isinstance(stale_list, list):
+                stale_list = []
+
+            new_ws_id = existing.get("workspace_id")
+            new_prov_email = existing.get("provisioned_email")
+            if email_changed:
+                old_identity = (existing.get("provisioned_email") or existing["email"]).strip().lower()
+                had_provisioned = bool(
+                    existing.get("workspace_id")
+                    or existing.get("provisioned_email")
+                    or existing["status"] == "actief"
+                )
+                if had_provisioned and old_identity and old_identity != email and old_identity not in stale_list:
+                    stale_list.append(old_identity)
+                new_ws_id = None
+                new_prov_email = None
+            stale_json = json.dumps(stale_list) if stale_list else None
+
             cur.execute(
-                "UPDATE employees SET name = %s, email = %s, private_email = %s, role = %s, department = %s WHERE id = %s",
-                (name, email, private_email, role, department, emp_id),
+                "UPDATE employees SET name = %s, email = %s, private_email = %s, role = %s, department = %s, "
+                "workspace_id = %s, provisioned_email = %s, pending_cleanup_emails = %s WHERE id = %s",
+                (name, email, private_email, role, department, new_ws_id, new_prov_email, stale_json, emp_id),
             )
         conn.commit()
         log_audit(
@@ -565,6 +599,7 @@ def update_employee(emp_id: int):
                 "new_role": role,
                 "department": department,
                 "has_private_email": bool(private_email),
+                "stale_identity_queued": email_changed and bool(stale_list),
             },
         )
         return jsonify({

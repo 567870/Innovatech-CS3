@@ -1027,9 +1027,12 @@
         pill.textContent = STATUS_LABELS[me.status] || me.status;
         document.getElementById("myRdpHint").classList.add("hidden");
         if (me.workspace_id) {
+          const slug = String(me.email || "").split("@")[0].toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
           document.getElementById("myRdpHint").classList.remove("hidden");
           document.getElementById("myRdpCmd").textContent =
-            `aws ssm start-session --region eu-central-1 --target ${me.workspace_id} --document-name AWS-StartPortForwardingSession --parameters '{\\"portNumber\\":[\\"3389\\"],\\"localPortNumber\\":[\\"3389\\"]}'`;
+            `aws ssm start-session --region eu-central-1 --target ${me.workspace_id} --document-name AWS-StartPortForwardingSession --parameters '{\\"portNumber\\":[\\"3389\\"],\\"localPortNumber\\":[\\"3389\\"]}'\n` +
+            `# Unique workspace password (stored encrypted in AWS SSM):\n` +
+            `aws ssm get-parameter --region eu-central-1 --name "/innovatech/cs3/workspaces/${slug}/rdp_password" --with-decryption --query Parameter.Value --output text`;
         }
         return;
       }
@@ -1160,7 +1163,7 @@
       document.getElementById("editRole").value = emp.role;
       syncEditDepartment();
       document.getElementById("editWarn").textContent = emp.status === "actief"
-        ? "Note: Changing email on an active employee updates RDS; run Lifecycle Sync if IAM reconciliation is needed."
+        ? "Note: Changing Work Email queues the old IAM user & Workspace for cleanup and provisions the new identity on the next Run Live sync."
         : "";
       document.getElementById("editModal").classList.remove("hidden");
     }
