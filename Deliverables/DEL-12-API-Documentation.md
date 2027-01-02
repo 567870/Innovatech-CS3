@@ -78,10 +78,10 @@ Verifies Flask API availability and live connectivity to RDS MySQL (`SELECT 1`).
     }
     ```
 
-### 3.1b Live Infrastructure Status — `GET /api/system/status`
-Powers the clickable **`System Online`** details modal in the Portal header without adding EC2 API overhead to `/health`.
-- **Headers:** `Authorization: Bearer <token>`
-- **Response (`200 OK`):** Returns `api_pod`, `database` (`status`, `latency_ms`), `auth_mode`, `lifecycle_runner` (live EC2 Runner state for `hr-admin`), `directory_counts` (`active`, `archived`, `total`), and `checked_at_utc`.
+### 3.1b Live Infrastructure Status (`hr-admin` Only) — `GET /api/system/status`
+Powers the clickable **`System Online`** details modal in the HR Admin header without adding EC2 API overhead to `/health`. Hidden from the sign-in screen and normal `employee` view (`403 Forbidden` on non-admin tokens).
+- **Headers:** `Authorization: Bearer <hr-admin-token>`
+- **Responses:** `200 OK` (returns `api_pod`, `database` `status`/`latency_ms`, `auth_mode`, `lifecycle_runner`, `directory_counts`, `checked_at_utc`), `401 Unauthorized`, `403 Forbidden`.
 
 ---
 
