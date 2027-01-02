@@ -152,7 +152,7 @@
     </div>
     <div class="header-right">
       <span id="userChip" class="user-chip hidden"></span>
-      <button id="healthBadge" class="badge-btn" type="button" onclick="openSystemStatus()">Checking status...</button>
+      <button id="healthBadge" class="badge-btn hidden" type="button" onclick="openSystemStatus()">Checking status...</button>
       <button id="logoutBtn" class="secondary hidden" type="button" onclick="logout()">Sign Out</button>
     </div>
   </header>
@@ -503,6 +503,7 @@
     let activeTab = "directory";
     let lastHealthData = null;
     let openMenuId = null;
+    let lastTempPassword = "";
 
     function escapeHtml(str) {
       return String(str ?? "")
@@ -563,6 +564,7 @@
     }
 
     function showCredentialBanner(email, tempPw) {
+      lastTempPassword = tempPw;
       const box = document.getElementById("credBanner");
       box.classList.remove("hidden");
       box.innerHTML = `
@@ -571,7 +573,7 @@
           <code style="background:#fff;padding:2px 6px;border-radius:4px;border:1px solid #86efac;">${escapeHtml(tempPw)}</code>
           <span style="font-size:12px;color:#166534;">(Share securely; shown once)</span>
         </div>
-        <button type="button" class="outline" style="padding:5px 10px;font-size:12px;" onclick="navigator.clipboard?.writeText('${escapeHtml(tempPw)}')">Copy Password</button>`;
+        <button type="button" class="outline" style="padding:5px 10px;font-size:12px;" onclick="navigator.clipboard?.writeText(lastTempPassword)">Copy Password</button>`;
     }
 
     async function handleLogin(event) {
@@ -601,22 +603,29 @@
       sessionStorage.removeItem("hr_email");
       sessionStorage.removeItem("hr_role");
       cachedEmployees = [];
+      lastTempPassword = "";
+      document.getElementById("credBanner").classList.add("hidden");
+      document.getElementById("pwFeedback").textContent = "";
+      closeSystemStatus();
       syncAuthView();
     }
 
     function syncAuthView() {
       const session = getSession();
       const loggedIn = Boolean(session);
+      const isAdmin = Boolean(session && session.role === "hr-admin");
       document.getElementById("loginView").classList.toggle("hidden", loggedIn);
       document.getElementById("logoutBtn").classList.toggle("hidden", !loggedIn);
       document.getElementById("userChip").classList.toggle("hidden", !loggedIn);
+      document.getElementById("healthBadge").classList.toggle("hidden", !isAdmin);
       document.getElementById("adminView").classList.add("hidden");
       document.getElementById("employeeView").classList.add("hidden");
       if (!loggedIn) return;
 
       document.getElementById("userChip").textContent = `${session.email} (${session.role})`;
-      if (session.role === "hr-admin") {
+      if (isAdmin) {
         document.getElementById("adminView").classList.remove("hidden");
+        checkHealth();
         switchTab(activeTab);
       } else {
         document.getElementById("employeeView").classList.remove("hidden");
@@ -741,6 +750,7 @@
         const pill = document.getElementById("myStatusPill");
         pill.className = `pill ${me.status}`;
         pill.textContent = STATUS_LABELS[me.status] || me.status;
+        document.getElementById("myRdpHint").classList.add("hidden");
         if (me.workspace_id) {
           document.getElementById("myRdpHint").classList.remove("hidden");
           document.getElementById("myRdpCmd").textContent =
@@ -1046,7 +1056,6 @@
       }
     }
 
-    checkHealth();
     syncAuthView();
   </script>
 </body>

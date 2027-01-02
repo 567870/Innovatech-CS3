@@ -181,10 +181,10 @@ def health():
 
 @app.route("/api/system/status", methods=["GET"])
 def system_status():
-    """Authenticated live infrastructure breakdown for the System Online details modal."""
-    unauth = authenticate_request()
-    if unauth:
-        return unauth
+    """HR-admin-only live infrastructure breakdown for the System Online details modal."""
+    denied = require_hr_admin()
+    if denied:
+        return denied
 
     started = time.perf_counter()
     db_ok = False
