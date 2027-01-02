@@ -10,7 +10,7 @@
 This document translates the verified infrastructure (`DEL-01`–`DEL-17`) into actionable procedures for `ino-platform-engineering` and `ino-support`, ensuring that any engineer can troubleshoot outages, run lifecycle syncs safely, or rebuild the entire AWS environment from scratch.
 
 - **Ingress:** Public `main-alb` (`HTTP:80`) → `k3s` Worker Nodes (`NodePort 30080`) → `hr-frontend` (Nginx `1.27-alpine`, `:8080`, non-root) → `hr-api` (Flask + Gunicorn, `:5000`, non-root `uid 10001`) → RDS MySQL 8.0 (`db.innovatech.internal:3306`, `labdb`).
-- **Lifecycle & Workspaces:** `Scripts/lifecycle.py` reconciles RDS `employees` with AWS IAM Groups (`ino-*`) and Terraform/Ansible Ubuntu 24.04 workspaces (`Scripts/workspaces/`).
+- **Lifecycle, Workspaces & Notifications:** `Scripts/lifecycle.py` reconciles RDS `employees` with AWS IAM Groups (`ino-*`) and Terraform/Ansible XFCE4+xRDP Ubuntu 24.04 workspaces (`Scripts/workspaces/`); `hr-api` dispatches onboarding Welcome Emails via **AWS SES (`eu-central-1`)** during `Run Live` using `/innovatech/cs3/ses_from_email` (injected into `hr-smtp-secret` by `deploy-portal.yml`).
 - **Observability:** Promtail DaemonSet → `monitoring.innovatech.internal:3100` (Loki `720h` retention); Prometheus (`Monitoring-Server`) → `k3s-nodes:9100` & `k3s.innovatech.internal:30081/metrics`.
 
 ### Storage Justification & Comparative Trade-Off (`REQ-NCA-P3-13`)
@@ -39,18 +39,20 @@ This document translates the verified infrastructure (`DEL-01`–`DEL-17`) into 
    ```
 3. If `hr-db-secret` is missing or stale, re-run **Deploy HR Portal to k3s** (`deploy-portal.yml`) to re-fetch `/innovatech/cs3/db_password` from SSM.
 
-### Runbook 2: Employee Lifecycle Sync Failure (`Dry Run` / `Run Live` / `lifecycle.py`)
-1. From the HR Portal UI (logged in as `hr@innovatech.nl`), click **`Dry Run`** first to preview all planned IAM and EC2 workspace changes safely without mutating AWS.
-2. Click **`Run Live`** (requires password re-entry) to trigger IAM updates and dispatch full Terraform/Ansible workspace provisioning to `GitHub-Self-Hosted-Runner` via AWS SSM.
-3. If an SSM command fails, inspect the command invocation on `GitHub-Self-Hosted-Runner` (`aws ssm get-command-invocation`) or run manually on the runner:
+### Runbook 2: Employee Lifecycle Sync Failure & Welcome Email Delivery (`Dry Run` / `Run Live`)
+1. From the HR Portal UI (logged in as `hr@innovatech.nl`), fill **Onboard New Employee** on the left (domain suffix `@innovatech.nl` is locked; optional `Private Email` receives credentials on live sync). Clicking **Add Employee** saves to RDS only without sending email.
+2. Click **`Dry Run`** first to preview all planned IAM, EC2 workspace, and **`PREVIEW_WELCOME_EMAIL`** actions without mutating AWS or sending emails.
+3. Click **`Run Live`** (requires password re-entry) to trigger IAM updates, dispatch Terraform/Ansible XFCE4+xRDP workspace provisioning to `GitHub-Self-Hosted-Runner`, issue fresh one-time passwords, and deliver AWS SES Welcome Emails (`WELCOME_EMAIL_SENT` / `WELCOME_EMAIL_FAILED`).
+4. Offboarding or rehiring employees opens in-portal confirmation modals (`#offboardModal` / `#rehireConfirmModal`); offboarded accounts enter `Offboarding` (`vertrekt`) with immediate login revocation and move to the **Archive** tab (`uit_dienst`) after `Run Live` completes.
+5. If an SSM command or SES delivery fails, inspect the Sync Results panel (`auto-hides in 30s`), check `/innovatech/cs3/ses_from_email` + SES verified identities in `eu-central-1` (required in SES Sandbox), or run dry-run on the runner:
    ```bash
    python3 Scripts/lifecycle.py --mode aws --provision-workspaces --dry-run
    ```
-4. Inspect Loki (`{namespace="hr-portal", app="hr-api"} | json`) for `LIFECYCLE_SYNC_*` or `SKIP_UNKNOWN_ROLE` audit events.
+6. Inspect Loki (`{namespace="hr-portal", app="hr-api"} | json`) for `LIFECYCLE_SYNC_*`, `WELCOME_EMAIL_*`, or `SKIP_UNKNOWN_ROLE` audit events.
 
 > **[SCREENSHOT GUIDE — Paste in Sections 1 & 2]:**
 > - **`SS-03`:** AWS Console → RDS → `main-mysql-db` (Connectivity & Security showing `Publicly accessible: No`).
-> - **`SS-08` & `SS-10`:** HR Portal UI (`Dry Run` table + `Workspace` IDs) and `kubectl get pods,svc,hpa -n hr-portal -o wide`.
+> - **`SS-08` & `SS-10`:** Updated Glass & Slate HR Portal UI (Vertical Split, `Dry Run` / `WELCOME_EMAIL_SENT`, `@innovatech.nl` domain lock, `Workspace` IDs) and `kubectl get pods,svc,hpa -n hr-portal -o wide`.
 
 ### Runbook 3: Safe Destroy & Full Rebuild (FinOps)
 1. **Destroy:** `terraform -chdir=IaC destroy` (permanent data in Git, S3 state, GHCR images, and SSM `SecureString` parameters remains intact).

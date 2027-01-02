@@ -71,7 +71,7 @@ flowchart LR
   - **Leaver Teardown + Second Joiner (`ws-baba-ghanoush`):** Offboarding `daan.bakker` terminated `i-0d93555ada411a105` (`terminated`), while onboarding a `customer-support` user provisioned `i-00b5f32b7c4577fe1` (`10.0.10.121`) with `{"role": "customer-support", "baseline": "hardened", "status": "ready"}`.
 
 > **[SCREENSHOT GUIDE — `SS-08` & `SS-10` (Paste Below TC-05)]:**
-> - **`SS-08`:** HR Portal UI showing `Dry Run` results table, active employees with real `i-...` Workspace IDs, and `Online` system badge.
+> - **`SS-08`:** Glass & Slate HR Portal UI (vertical split: `Onboard New Employee` with locked `@innovatech.nl` suffix on the left; `Identity & Access Sync` with `Dry Run` / `WELCOME_EMAIL_SENT` + `Active Employee Directory` with real `i-...` Workspace IDs on the right; `System Online` badge & account cluster in header).
 > - **`SS-10`:** `kubectl get pods,svc,hpa,networkpolicy -n hr-portal -o wide` and EC2 Console showing `ws-...` workspace instance.
 
 ### TC-06: Workspace Cross-Role Application Isolation (`App 1 vs. App 2` — `REQ-NCA-P3-03`)
@@ -104,6 +104,13 @@ flowchart LR
   - Smart Archive Duplicate & Rehire flow: re-adding `daan.bakker@innovatech.nl` returned **`HTTP 409`** (`Employee daan.bakker@innovatech.nl already exists in Archive. You can rehire them by opening the Archive tab and clicking Rehire next to their record.`); calling `POST /api/employees/6/rehire` on archived `test.hr@innovatech.nl` reactivated `status = 'nieuw'`, issued a fresh `temporary_password`, allowed employee Portal login, produced `4` clean `Dry Run` IAM/Workspace actions, and re-offboarded cleanly back to `uit_dienst`.
   - Employee lifecycle UI/API: created `Sara Klaassen` (returned unique `temporary_password`), updated Name/Email/Role to `Sara Van Dijk` (`sara.vandijk@innovatech.nl`, `software-engineer`), signed in as `employee` (saw own record only), updated password via `POST /api/auth/change-password`, and re-authenticated with new password.
   - **Live XFCE4 + xRDP Desktop (`i-0c0315d6e82ffa199` via SSM):** marker `{"employee": "sara-vandijk", "role": "software-engineer", "baseline": "hardened", "desktop": "xfce4-xrdp-ssm", "status": "ready"}`, `xrdp` = `active` (`LISTEN *:3389`), `.xsession` = `xfce4-session`, `ufw` = `Status: active`, `sshd` hardened (`permitrootlogin no`, `passwordauthentication no`), and `git`, `docker`, `code`, `xfce4-session`, `xfce4-terminal` verified installed.
+
+### TC-10: Glass & Slate Vertical UI, Domain Lock, Confirmation Modals & AWS SES Welcome Email (`2027-01-02`)
+- **Method:** Rolled out `hr-api` + `hr-frontend` (`fa36aaa` / `15e86fb`), verified DOM ID consistency (`73` used IDs, `0` missing), verified `k3s_ses_send_email` IAM policy (`IaC/03-security.tf`) and `/innovatech/cs3/ses_from_email` secret injection (`deploy-portal.yml`), and executed `Dry Run` + `Run Live` welcome email delivery tests alongside DNS/DMARC verification (`dig TXT _dmarc.student.fontys.nl`).
+- **Actual Result:** **PASSED WITH REAL-WORLD DMARC FINDING**
+  - **UI Hardening:** Vertical two-column layout renders cleanly; `@innovatech.nl` domain suffix lock + `type="text"` isolates browser autofill from `Work Email`; native browser `confirm()` dialogs replaced by `#offboardModal` and `#rehireConfirmModal`; `#syncResults` auto-hides after `30s` with manual `Close` button.
+  - **AWS SES Sandbox & Error Isolation:** Before verifying the recipient in `eu-central-1`, `Run Live` returned `WELCOME_EMAIL_FAILED` (`MessageRejected: Email address is not verified in EU-CENTRAL-1`) cleanly without interrupting IAM/Workspace SSM dispatch. After identity verification, AWS SES accepted `SendEmail` (`WELCOME_EMAIL_SENT`).
+  - **Anti-Spoofing / DMARC Diagnosis (`dig`):** Verified `_dmarc.student.fontys.nl` enforces `v=DMARC1; p=reject; pct=100` alongside SPF `-all`, causing Gmail receivers to reject unauthenticated AWS SES relays for `@student.fontys.nl`. Switched `/innovatech/cs3/ses_from_email` to a `p=none` sandbox identity for lab validation and documented custom domain DKIM/SPF/DMARC as the production control.
 
 ---
 

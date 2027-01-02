@@ -39,6 +39,7 @@ Every architectural choice documented in `ARCHITECTURE-DECISIONS.md` (such as ch
 | **Observability Stack** | Prometheus, Grafana, Loki, Promtail | Open Source (Apache 2.0 / AGPLv3) | `$0` per-GB ingestion license (unlike CloudWatch Logs or commercial SaaS); runs on a single `t3.micro`. |
 | **Automation & CI/CD** | Terraform, Python, Ansible, GitHub Actions | Open Source / Free Tier (Self-hosted) | Self-hosted runner avoids GitHub-hosted private-repo minute overages; SSM Session Manager is free for standard EC2 management. |
 | **Database** | AWS RDS MySQL 8.0 | Managed Cloud Pay-Per-Use (GPLv2 engine) | Billed hourly for compute + allocated GB/month; no commercial DB license fee (unlike SQL Server/Oracle). |
+| **Welcome Email Delivery** | AWS SES (`eu-central-1`) | Cloud Pay-Per-Use (Shared IPs) | `$0` fixed monthly fee; `$0.10–$0.16` per `1,000` outbound emails + `$0.12/GB` transfer (`< $0.01` total for lab tests). |
 
 ---
 
@@ -49,6 +50,7 @@ At Sendcloud production scale (~650 employees, Multi-AZ HA, RDS Proxy, OIDC/Keyc
   1. **1-Year Compute Savings Plan / Reserved Instances** for baseline `k3s` nodes and RDS (`~30–40%` savings vs. On-Demand).
   2. **Schedule Non-Prod Environments:** Stop dev/staging EC2/workspaces outside office hours (08:00–18:00 Mon–Fri) for `~65%` compute reduction.
   3. **VPC Endpoints (S3/SSM)** in production to reduce NAT Gateway data-processing fees.
+  4. **Verified Corporate Domain in AWS SES:** Verify a dedicated domain with Easy DKIM/SPF/DMARC (avoiding Dedicated IP fees unless high volume justifies `$24.95/IP/mo`).
 
 ---
 
