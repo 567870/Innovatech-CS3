@@ -36,6 +36,11 @@ The exportable Grafana dashboard JSON is committed at `Monitoring/innovatech-cs3
 3. **k3s Nodes CPU Utilization (%)** (`Prometheus`)
 4. **HR Portal Audit & Error Logs** (`Loki`, `{namespace="hr-portal", app="hr-api"} | json`)
 
+> **[SCREENSHOT GUIDE — Paste in Sections 2 & 3]:**
+> - **`SS-11`:** Grafana → Explore → Loki showing parsed JSON audit logs (`action`, `actor_role` labels; no PII in labels).
+> - **`SS-16`:** Prometheus (`http://localhost:9090` via SSM port-forward) → **Status → Targets** (all `UP`, including `hr-api` on `:30081`) and **Alerts** (showing all 4 rules).
+> - **`SS-17`:** Grafana (`http://localhost:3000`) showing imported `Monitoring/innovatech-cs3-dashboard.json` panels (`Request Rate`, `p95 Latency`, `k3s Nodes CPU`, `Loki Logs`).
+
 ---
 
 ## What Follows Next

@@ -26,6 +26,9 @@ Every architectural choice documented in `ARCHITECTURE-DECISIONS.md` (such as ch
 - `IaC/11-budget.tf` enforces `cs3-innovatech-monthly-budget` with a **`$25.00 USD/month`** limit and an **80% actual-spend alert** (`$20.00`).
 - **Real Finding:** The 30-day rolling total (`$57.80`) exceeded the `$25.00` lab budget primarily because RDS (`$27.81`) and always-on EC2/NAT resources accumulate continuous hourly charges. On `2027-01-01` (new billing month), `ForecastedSpend` is `$4.954 USD` (`HEALTHY`), and the **100% Destroy/Rebuild pattern** (`PROJECT_STATE.md`) is the primary FinOps control to keep lab costs within budget when not actively testing.
 
+> **[SCREENSHOT GUIDE — `SS-18` (Paste Below Section 1)]:**
+> - Capture **AWS Console → Billing & Cost Management → Cost Explorer** (30-day view grouped by Service) and **AWS Budgets (`cs3-innovatech-monthly-budget`)**.
+
 ---
 
 ## 2. Licensing & Pay-Per-Use Model Overview (`REQ-NCA-P3-08`)

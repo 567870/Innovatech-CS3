@@ -25,13 +25,17 @@ flowchart LR
 
 ### TC-01: Baseline Performance & Functional API Verification (`Loadtests/baseline.js`)
 - **Command / Method:** `k6 run Loadtests/baseline.js` from private VPC runner (`i-052512f39d2e5890d`) against `http://main-alb-1701791123.eu-central-1.elb.amazonaws.com`
-- **Profile:** `25 → 50 VUs` over `80s` (`UI /`, `GET /health`, `GET /api/employees` as `hr-admin`, and negative RBAC check without auth headers expecting `403`)
+- **Profile (Initial Run, `2027-01-01`):** `25 → 50 VUs` over `80s` (`UI /`, `GET /health`, `GET /api/employees`, and unauthenticated negative RBAC check)
 - **Actual Result:** **PASSED (`exit code 0`)**
   - **Checks:** `100.00%` (`10,790 / 10,790` passed)
   - **Total HTTP Requests:** `8,632` (`107.71 req/s`, `2,158` iterations)
   - **Error Rate (`http_req_failed`):** `0.00%` (`0 / 8,632`; threshold `< 1%`)
   - **Latency (`http_req_duration`):** `avg = 12.29ms`, `p(90) = 16.68ms`, **`p(95) = 22.07ms`** (threshold `< 500ms`), `max = 289.55ms`
   - **Kubernetes HPA Behavior:** `hr-api-hpa` automatically scaled `hr-api` from `2` to `5` replicas (`MAXPODS = 6`) during/after baseline load.
+- **Note:** `Loadtests/baseline.js` was subsequently updated to authenticate via `POST /api/auth/login` and verify `HTTP 401` on spoofed headers; a fresh post-auth `k6` CI artifact run via `loadtest-k6.yml` is recommended for archival.
+
+> **[SCREENSHOT GUIDE — `SS-12` (Paste Below TC-01 & TC-02)]:**
+> - Capture the terminal / GitHub Actions `loadtest-k6.yml` `k6` summary table (`p(95)`, `http_req_failed`, `checks`) alongside `kubectl get hpa -n hr-portal` showing `2 → 5` (Baseline) and `6/6` replicas (Stress).
 
 ### TC-02: Flavor A Breaking-Point Stress Test (`Loadtests/stress.js`)
 - **Command / Method:** `k6 run Loadtests/stress.js` against `http://main-alb-1701791123.eu-central-1.elb.amazonaws.com`
@@ -51,19 +55,32 @@ flowchart LR
   - **Immediate `/health` during pod termination:** `{"database":"connected","status":"ok"}` (zero service interruption)
   - **Self-Healing:** Kubernetes Deployment controller automatically scheduled and brought replacement pod `hr-api-797c55dc46-b8mk9` to `1/1 Running` (`0` restarts) within `18s`.
 
+> **[SCREENSHOT GUIDE — `SS-13` (Paste Below TC-03)]:**
+> - Capture the SSM terminal output showing `kubectl delete pod`, immediate `{"database":"connected","status":"ok"}`, and the replacement pod reaching `1/1 Running`.
+
 ### TC-04: Central Observability & Telemetry Verification (`REQ-NCA-P3-11`)
 - **Method:** Queried Prometheus `/api/v1/targets` and `sum(hr_api_requests_total)` on `Monitoring-Server` (`i-06c35352cc368053c`) via AWS SSM.
 - **Actual Result:** **PASSED**
   - All targets `up`: `hr-api -> up`, `k3s-nodes -> up` (3 nodes), `monitoring-node -> up`, `prometheus -> up`.
   - `sum(hr_api_requests_total)` incremented from `306` to `1070` during live testing.
 
+### TC-05: End-to-End Portal → Lifecycle → AWS IAM & Ubuntu EC2 Workspace Provisioning / Teardown
+- **Method:** Signed into the HR Portal (`hr@innovatech.nl`), executed `Dry Run` (`POST /api/lifecycle/run`), then confirmed password in `Run Live` (dispatching `Scripts/lifecycle.py --mode aws --provision-workspaces` to `GitHub-Self-Hosted-Runner` via SSM).
+- **Actual Result:** **PASSED**
+  - **Joiner Provisioning (`ws-daan-bakker`):** Created AWS IAM User + groups (`ino-all-employees`, `ino-engineering`), provisioned Ubuntu 24.04 EC2 `i-0d93555ada411a105` (`10.0.10.32`), and updated RDS `status = 'actief'` + `workspace_id`.
+  - **Leaver Teardown + Second Joiner (`ws-baba-ghanoush`):** Offboarding `daan.bakker` terminated `i-0d93555ada411a105` (`terminated`), while onboarding a `customer-support` user provisioned `i-00b5f32b7c4577fe1` (`10.0.10.121`) with `{"role": "customer-support", "baseline": "hardened", "status": "ready"}`.
+
+> **[SCREENSHOT GUIDE — `SS-08` & `SS-10` (Paste Below TC-05)]:**
+> - **`SS-08`:** HR Portal UI showing `Dry Run` results table, active employees with real `i-...` Workspace IDs, and `Online` system badge.
+> - **`SS-10`:** `kubectl get pods,svc,hpa,networkpolicy -n hr-portal -o wide` and EC2 Console showing `ws-...` workspace instance.
+
 ---
 
 ## 3. Remaining Test Scope (Not Yet Executed)
 
-- **E2E Portal → `lifecycle.py` → AWS IAM → Ubuntu Workspace (`REQ-NCA-P3-01`–`03`):** Formal live test case provisioning a test Developer & HR user via the Portal UI and verifying role-based software isolation (`App 1` vs. `App 2`) on provisioned EC2 workspaces is pending.
+- **Workspace Cross-Role App Isolation (`App 1 vs. App 2` Login Test):** Verify via SSM/Ansible check on a `software-engineer` vs. `hr-specialist` workspace that `code`/`docker` exist only for engineers and `libreoffice` only for HR/finance.
 - **Node / RDS Failover Drill:** Pod-level self-healing is verified; full EC2 worker node stop/recovery and RDS reboot persistence drill remain to be recorded.
-- **GitHub Actions `workflow_dispatch` Artifact Run:** `baseline.js` and `stress.js` were executed directly on the AWS runner via SSM; triggering `.github/workflows/loadtest-k6.yml` via GitHub Actions UI to archive downloadable artifacts is pending.
+- **GitHub Actions `workflow_dispatch` Artifact Run:** Trigger `.github/workflows/loadtest-k6.yml` via GitHub Actions UI to archive downloadable post-auth `k6` JSON artifacts.
 
 ---
 

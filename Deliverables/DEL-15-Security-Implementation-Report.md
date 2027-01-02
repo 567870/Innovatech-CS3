@@ -10,7 +10,7 @@
 
 While `DEL-14` proved that the HR Portal scales and recovers from pod failures, availability without isolation leaves employee PII exposed. In `DEL-02` and `DEL-10`, we designed a Defense-in-Depth model across AWS subnets, Security Groups, and Kubernetes `NetworkPolicies`. This report proves — using exact commands and real denied-access outputs — which controls are actively enforced today and which prototype gaps remain for production.
 1. **Cloud Network Segmentation (`IaC/02-network.tf`, `IaC/03-security.tf`):** 4 isolated subnet tiers (Public ALB, Private Web/App `k3s`, Private Management, Isolated Private DB), Zero-SSH administration (AWS SSM Session Manager only), and stateful Security Group chaining (`alb_sg` → `k3s_nodes_sg:30080` → `db_sg:3306`; `monitoring_sg` → `k3s_nodes_sg:30081` & `9100`).
-2. **Kubernetes Micro-Segmentation (`Portal/k8s/04-networkpolicies.yaml`):** `default-deny-all` baseline in `hr-portal`, permitting only `hr-frontend` → `hr-api:5000` → RDS (`10.0.30.0/24`, `10.0.31.0/24`:`3306`) + CoreDNS.
+2. **Kubernetes Micro-Segmentation (`Portal/k8s/04-networkpolicies.yaml`):** `default-deny-all` baseline in `hr-portal`, permitting only `hr-frontend` → `hr-api:5000` → RDS (`10.0.30.0/24`, `10.0.31.0/24`:`3306`), CoreDNS, EC2 IMDS (`169.254.169.254:80`), and external AWS IAM HTTPS (`443`, `except: 10.0.0.0/16` so VPC lateral movement remains blocked).
 3. **Kubernetes & Container Hardening (`01-api.yaml`, `02-frontend.yaml`, `05-rbac-dev.yaml`):** Non-root execution (`uid 10001` API, `uid 101` Nginx), `allowPrivilegeEscalation: false`, and namespace-scoped RBAC (`dev-readonly-user`).
 4. **GDPR Log & Data Protection (`IaC/monitoring_setup.sh`, `Portal/k8s/06-promtail.yaml`):** EU-only region (`eu-central-1`), KMS/EBS/RDS encryption, Promtail low-cardinality labels (no PII in Loki labels), and Loki `720h` (30-day) retention + compactor.
 
@@ -44,8 +44,34 @@ While `DEL-14` proved that the HR Portal scales and recovers from pod failures, 
 - **Actual Output:** Returned `<!DOCTYPE html>` (Nginx SPA fallback on `:8080` / NodePort `30080`), **not** Prometheus metrics.
 - **Meanwhile (Internal):** `Monitoring-Server` (`10.0.20.235`) successfully scrapes `http://k3s.innovatech.internal:30081/metrics` (`hr-api -> up` in Prometheus) via `k3s_nodes_sg` restricted to `monitoring_sg`.
 
-### Proof 4: Portal API Server-Side RBAC Enforcement
-- **Test:** During `k6` baseline testing (`2,158` unauthenticated requests to `GET /api/employees` without `X-Portal-Role`), `100%` returned `HTTP 403 Forbidden`.
+### Proof 4: Portal API Cryptographic Authentication & Password Re-Confirmation
+- **Test 4a (Spoofed Header Rejection):** Sent `GET /api/employees` with `-H "X-Portal-Role: hr-admin"` and no Bearer token to `main-alb`.
+- **Actual Output:**
+  ```text
+  HTTP_STATUS:401
+  {"error":"Unauthorized: valid Bearer token required"}
+  ```
+- **Test 4b (Live Sync Password Re-Entry Check):** Sent `POST /api/lifecycle/run` (`dry_run: false`) with an invalid confirmation password using an active `hr-admin` Bearer token.
+- **Actual Output:**
+  ```text
+  HTTP 403 {"error":"Forbidden: valid password confirmation required for live run"}
+  ```
+- **Note:** Prior to the Bearer-token upgrade, `2,158` unauthenticated requests in the initial `k6` baseline also returned `100%` `HTTP 403`.
+
+### Proof 5: Live Endpoint Security Baseline Verification (`ws-baba-ghanoush`)
+- **Test:** Executed `ufw status`, `snap.amazon-ssm-agent` service check, and provisioning marker audit via AWS SSM on newly provisioned workspace `i-00b5f32b7c4577fe1` (`ws-baba-ghanoush`).
+- **Actual Output:**
+  ```text
+  {"employee": "baba-ghanoush", "role": "customer-support", "baseline": "hardened", "status": "ready"}
+  Status: active
+  ● snap.amazon-ssm-agent.amazon-ssm-agent.service - active (running)
+  ```
+- **Conclusion:** Host firewall (`ufw`) is active (default-deny incoming) and Zero-SSH SSM management is verified operational before employee handoff.
+
+> **[SCREENSHOT GUIDE — Paste in Section 2]:**
+> - **`SS-14`:** Terminal output showing `kubectl auth can-i` (`yes`/`no`), `curl: (7) Failed to connect ... after 8 ms`, and `HTTP 401` on spoofed header.
+> - **`SS-15`:** AWS Console → EC2 → Security Groups (`cs3-k3s-nodes-sg` and `main-db-sg` inbound rules).
+> - **`SS-07`:** AWS Systems Manager → State Manager (`Innovatech-Automated-MultiNode-OS-Patching`) + workspace `ufw status: active` output.
 
 ---
 
@@ -57,7 +83,7 @@ While `DEL-14` proved that the HR Portal scales and recovers from pod failures, 
 | **Over-Privileged CI/CD Runner IAM Role** | `IaC/03-security.tf` (`github-runner-role`) | Attached to `AdministratorAccess`, exceeding least privilege. | Replace `AdministratorAccess` with a scoped policy covering only Terraform state S3, EC2/RDS/VPC/IAM/SSM/ELB actions needed by CI/CD. |
 | **HTTP-Only ALB Listener** | `IaC/06-k3s-cluster.tf` | `alb_sg` allows TCP `443`, but `aws_lb_listener` listens on HTTP `:80` only (traffic to ALB is unencrypted). | Provision an ACM TLS certificate and HTTPS `:443` listener with `:80 → :443` redirect. |
 | **Broad Security Group Egress (`0.0.0.0/0`)** | `IaC/03-security.tf` | `alb_sg`, `monitoring_sg`, `runner_sg`, and `k3s_nodes_sg` permit all outbound traffic. | Restrict egress to VPC CIDRs, HTTPS `443` (GHCR/apt/AWS APIs), and DNS `53`. |
-| **Live Endpoint Baseline Audit Pending** | `Scripts/workspaces/` | `ufw status`, SSH config, and `unattended-upgrades` are configured in Ansible, but live command output from a provisioned workspace is not yet captured here. | Provision a test workspace in `DEL-14` and append live `ufw status` / `sshd -T` output. |
+| **Scoped `cs3-k3s-lifecycle-iam` Policy** | `IaC/03-security.tf` | Allows `iam:GetUser` on `user/*` (needed by AWS IAM to check non-existent users) while restricting mutations (`CreateUser`, `DeleteUser`, `AddUserToGroup`) strictly to `/innovatech/*`, plus `ssm:SendCommand` for workspace orchestration. | Further scope `ssm:SendCommand` resource ARN to the specific `GitHub-Self-Hosted-Runner` instance and `AWS-RunShellScript` document in production. |
 
 ---
 

@@ -38,12 +38,15 @@ Under `300`-VU stress, `http_req_waiting` accounted for `367.68ms` of the `367.7
 
 ## 3. Substantiation: Ethical, Intercultural & Sustainability Perspectives
 
-- **Ethical (Data Privacy & Transparency):** HR records and audit logs contain employee PII. Enforcing Promtail label minimization (excluding `email`/`name` from indexed Loki labels), `720h` automatic log deletion, and 30-day IAM hard-offboarding protects employee privacy under GDPR. All prototype limitations (`X-Portal-Role` header auth) and AI-assisted development are disclosed transparently rather than overstated.
+- **Ethical (Data Privacy & Transparency):** HR records and audit logs contain employee PII. Enforcing Promtail label minimization (excluding `email`/`name` from indexed Loki labels), `720h` automatic log deletion, and 30-day IAM hard-offboarding protects employee privacy under GDPR. All engineering improvements and remaining limitations (such as remediating spoofable `X-Portal-Role` headers with signed Bearer tokens, while noting HTTP-only `:80` ALB, `AdministratorAccess` on the lab runner, and local token auth vs. enterprise OIDC/Keycloak) are disclosed transparently.
 - **Intercultural (EU Distributed Workforce):** Sendcloud operates across multiple European countries and time zones. Hosting in `eu-central-1` (Frankfurt) ensures EU data residency, while standardizing all API/lifecycle audit timestamps in **UTC ISO-8601** (`2027-01-01T11:00:00Z`) prevents cross-timezone ambiguity during incident or compliance audits.
 - **Sustainability (Green Cloud & FinOps):** Right-sizing `k3s` nodes (`t3.small`) and `Monitoring-Server` (`t3.micro`), enabling HPA scale-in (`minReplicas: 2`) when load drops, and using automated destroy/rebuild scripts avoid idle over-provisioned servers — lowering both carbon footprint and monthly cloud spend.
 
 ---
 
 ## Story Conclusion
+
+> **[SCREENSHOT GUIDE — Paste Before Story Conclusion]:**
+> - **`SS-12` & `SS-17`:** `k6` Baseline vs. Stress comparison output alongside Grafana dashboard showing CPU/latency spike during `300`-VU stress.
 
 Together, `DEL-01` through `DEL-19` form one traceable lifecycle: requirements (`DEL-01`) drove a segmented cloud design (`DEL-02`–`DEL-03`), which enabled automated IAM/workspaces (`DEL-04`–`DEL-07`) and a containerized HR portal (`DEL-09`–`DEL-12`), all validated through live load, resilience, security, and cost evidence (`DEL-13`–`DEL-18`) culminating in this advisory.

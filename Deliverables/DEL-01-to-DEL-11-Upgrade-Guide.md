@@ -49,7 +49,7 @@
 ### `DEL-04` — Configured Identity Provider
 - **Action:** Expand brief text (currently ~353 words) with clear narrative glue and explicit `REQ-NCA-P3-09` & `REQ-NCA-P3-10` context.
 - **Paste at the start of `DEL-04`:**
-  > *"Now that `DEL-03` has provisioned the core AWS infrastructure, users and services need controlled access. Because Fontys AWS Academy SCPs block AWS IAM Identity Center (SSO), we evaluated alternatives against our comparison criteria (SCP compatibility, least privilege, and zero inline user policies) and implemented group-based RBAC via AWS IAM Groups (`ino-all-employees`, `ino-developers`, `ino-platform-admins`, `ino-hr`, `ino-support`) in `IaC/03-security.tf`. In production, an OIDC IdP such as Keycloak or IAM Identity Center would federate these same role groups."*
+  > *"Now that `DEL-03` has provisioned the core AWS infrastructure, users and services need controlled access. Because Fontys AWS Academy SCPs block AWS IAM Identity Center (SSO), we evaluated alternatives against our comparison criteria (SCP compatibility, least privilege, and zero inline user policies) and implemented group-based RBAC via AWS IAM Groups across six realistic company roles (`ino-all-employees`, `ino-engineering`, `ino-platform-engineering`, `ino-hr`, `ino-support`, `ino-finance`, `ino-security`) in `IaC/03-security.tf`. In production, an OIDC IdP such as Keycloak or IAM Identity Center would federate these same role groups."*
 - **Paste at the end of `DEL-04`:**
   > *"With the IAM role groups established in `DEL-04`, `DEL-05` automates assigning and revoking employee accounts across these groups based on the RDS `employees` table."*
 
@@ -91,7 +91,7 @@
 ### `DEL-09` — Functional HR Self-Service Portal + Dockerfiles
 - **Action:** Update the template date (`Nov 25, 2026` → actual date). Add an honest note on `X-Portal-Role` prototype headers.
 - **Paste at the start of `DEL-09`:**
-  > *"Until now, employee records in RDS (`DEL-03`) were managed via database queries or CLI scripts (`DEL-05`). To empower HR staff with self-service (`REQ-NCA-P3-04`, `REQ-NCA-P3-10`), `DEL-09` introduces a containerized 3-tier web portal (`hr-frontend` Nginx + `hr-api` Flask) running as non-root containers (`uid 101` and `uid 10001`). Note: For the MVP, server-side RBAC reads prototype `X-Portal-Role` headers; production deployment requires an OIDC/JWT reverse proxy to cryptographically verify user identity."*
+  > *"Until now, employee records in RDS (`DEL-03`) were managed via database queries or CLI scripts (`DEL-05`). To empower HR staff with self-service (`REQ-NCA-P3-04`, `REQ-NCA-P3-10`), `DEL-09` introduces a containerized 3-tier web portal (`hr-frontend` Nginx + `hr-api` Flask) running as non-root containers (`uid 101` and `uid 10001`). The portal enforces authenticated `POST /api/auth/login` with signed `HMAC-SHA256` Bearer tokens, auto-generates corporate emails from First Name + Surname, auto-syncs Department from the 6 company roles, and provides a prominent `Dry Run` preview alongside a password-confirmed `Run Live` button that dispatches IAM and EC2 workspace provisioning via SSM. In full enterprise production, `/api/auth/login` is federated via an OIDC/JWT IdP (Keycloak/IAM Identity Center)."*
 - **Paste at the end of `DEL-09`:**
   > *"Now that the HR Portal is packaged into hardened Docker images, `DEL-10` defines the Kubernetes manifests required to orchestrate, scale, and segment it on our Multi-AZ `k3s` cluster."*
 

@@ -249,4 +249,8 @@ Promtail (`Portal/k8s/06-promtail.yaml`) extracts **only** `action` and `actor_r
 
 ## What Follows Next
 
-With the API contract and audit format locked down here, `DEL-13` (`Loadtests/`) uses these exact endpoints (`/`, `/health`, `GET /api/employees`, and unauthenticated `403` checks) to benchmark baseline and breaking-point performance.
+> **[SCREENSHOT GUIDE — Paste Here]:**
+> - **`SS-04`:** AWS Console → Route 53 → Hosted Zones → `innovatech.internal` (showing internal `db`, `k3s`, `monitoring`, `runner` DNS records).
+> - **`SS-08`:** Browser showing the live **Innovatech HR Portal** (`http://main-alb-1701791123.eu-central-1.elb.amazonaws.com`) logged in as `hr@innovatech.nl`, plus `GET /health` JSON (`{"database":"connected","status":"ok"}`).
+
+With the API contract and audit format locked down here, `DEL-13` (`Loadtests/`) uses these exact endpoints (`POST /api/auth/login`, `/`, `/health`, `GET /api/employees`, and unauthenticated `401` checks) to benchmark baseline and breaking-point performance.

@@ -1,7 +1,7 @@
 # DEL-18 — Final Operational Documentation
 
 **Project:** Innovatech-CS3 (`CS3-MA-NCA`)  
-**Target Audience:** Platform Admins (`ino-platform-admins`) & Support Engineers (`ino-support`)  
+**Target Audience:** Platform & Cloud Engineers (`ino-platform-engineering`) & Support Specialists (`ino-support`)  
 
 ---
 
@@ -31,13 +31,18 @@ This document translates the verified infrastructure (`DEL-01`–`DEL-17`) into 
    ```
 3. If `hr-db-secret` is missing or stale, re-run **Deploy HR Portal to k3s** (`deploy-portal.yml`) to re-fetch `/innovatech/cs3/db_password` from SSM.
 
-### Runbook 2: Employee Lifecycle Sync Failure (`lifecycle.py`)
-1. Run dry-run first (zero mutations) to inspect pending actions:
+### Runbook 2: Employee Lifecycle Sync Failure (`Dry Run` / `Run Live` / `lifecycle.py`)
+1. From the HR Portal UI (logged in as `hr@innovatech.nl`), click **`Dry Run`** first to preview all planned IAM and EC2 workspace changes safely without mutating AWS.
+2. Click **`Run Live`** (requires password re-entry) to trigger IAM updates and dispatch full Terraform/Ansible workspace provisioning to `GitHub-Self-Hosted-Runner` via AWS SSM.
+3. If an SSM command fails, inspect the command invocation on `GitHub-Self-Hosted-Runner` (`aws ssm get-command-invocation`) or run manually on the runner:
    ```bash
-   python3 Scripts/lifecycle.py --mode aws --dry-run
+   python3 Scripts/lifecycle.py --mode aws --provision-workspaces --dry-run
    ```
-2. Inspect `audit.log` (or Loki `{namespace="hr-portal", app="hr-api"} | json`) for failed actions or unknown roles (`SKIP_UNKNOWN_ROLE`).
-3. Verify `DB_PASSWORD` is exported before executing live `--mode aws`.
+4. Inspect Loki (`{namespace="hr-portal", app="hr-api"} | json`) for `LIFECYCLE_SYNC_*` or `SKIP_UNKNOWN_ROLE` audit events.
+
+> **[SCREENSHOT GUIDE — Paste in Sections 1 & 2]:**
+> - **`SS-03`:** AWS Console → RDS → `main-mysql-db` (Connectivity & Security showing `Publicly accessible: No`).
+> - **`SS-08` & `SS-10`:** HR Portal UI (`Dry Run` table + `Workspace` IDs) and `kubectl get pods,svc,hpa -n hr-portal -o wide`.
 
 ### Runbook 3: Safe Destroy & Full Rebuild (FinOps)
 1. **Destroy:** `terraform -chdir=IaC destroy` (permanent data in Git, S3 state, GHCR images, and SSM `SecureString` parameters remains intact).
