@@ -292,15 +292,29 @@ resource "aws_iam_role_policy" "runner_least_privilege" {
         Resource = "arn:aws:ssm:${var.aws_region}:*:parameter/innovatech/cs3/*"
       },
       {
-        Sid    = "RunnerDeployToK3sViaSSM"
+        Sid    = "RunnerDeployToK3sViaSSMDocument"
         Effect = "Allow"
         Action = [
           "ssm:SendCommand"
         ]
         Resource = [
-          "arn:aws:ec2:${var.aws_region}:*:instance/*",
           "arn:aws:ssm:${var.aws_region}::document/AWS-RunShellScript"
         ]
+      },
+      {
+        Sid    = "RunnerDeployToK3sAndWorkspacesViaSSM"
+        Effect = "Allow"
+        Action = [
+          "ssm:SendCommand"
+        ]
+        Resource = [
+          "arn:aws:ec2:${var.aws_region}:*:instance/*"
+        ]
+        Condition = {
+          StringEquals = {
+            "aws:ResourceTag/Component" = ["k3s", "workspace"]
+          }
+        }
       },
       {
         Sid    = "RunnerSSMInvocationStatus"
@@ -384,11 +398,36 @@ resource "aws_iam_role_policy" "runner_least_privilege" {
         Sid    = "RunnerWorkspaceProvisioning"
         Effect = "Allow"
         Action = [
-          "ec2:RunInstances",
+          "ec2:RunInstances"
+        ]
+        Resource = "*"
+      },
+      {
+        Sid    = "RunnerWorkspaceTagOnCreate"
+        Effect = "Allow"
+        Action = [
+          "ec2:CreateTags"
+        ]
+        Resource = "arn:aws:ec2:${var.aws_region}:*:instance/*"
+        Condition = {
+          StringEquals = {
+            "ec2:CreateAction" = "RunInstances"
+          }
+        }
+      },
+      {
+        Sid    = "RunnerWorkspaceTagMutations"
+        Effect = "Allow"
+        Action = [
           "ec2:CreateTags",
           "ec2:DeleteTags"
         ]
-        Resource = "*"
+        Resource = "arn:aws:ec2:${var.aws_region}:*:instance/*"
+        Condition = {
+          StringEquals = {
+            "aws:ResourceTag/Component" = "workspace"
+          }
+        }
       },
       {
         Sid    = "RunnerWorkspaceLifecycleScopedTermination"

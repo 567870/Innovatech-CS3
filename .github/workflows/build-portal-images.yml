@@ -6,6 +6,7 @@ on:
     paths:
       - "Portal/api/**"
       - "Portal/frontend/**"
+      - "Scripts/**"
       - ".github/workflows/build-portal-images.yml"
   workflow_dispatch:
 

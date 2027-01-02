@@ -119,6 +119,14 @@ flowchart LR
   2. **Stale IAM & Workspace Cleanup on Email Rename:** Added `provisioned_email` and `pending_cleanup_emails` tracking across `Portal/api/app.py` (`PUT /api/employees/<id>`) and `Scripts/lifecycle.py`; verified end-to-end in local simulation that renaming an active employee queues `DRY_RUN:CLEANUP_STALE_IAM_USER` + `DRY_RUN:CLEANUP_STALE_WORKSPACE` and deletes the old IAM user + workspace on live execution (`pending_cleanup_emails -> NULL`) before provisioning the new identity.
   3. **30-Day GDPR Hard-Deletion Permission:** Added `iam:DeleteLoginProfile` (scoped to `arn:aws:iam::*:user/innovatech/*`) to both `github-runner-least-privilege` and `cs3-k3s-lifecycle-iam` in `IaC/03-security.tf`, plus `ssm:PutParameter`/`ssm:DeleteParameter` scoped to `/innovatech/cs3/workspaces/*`. *(Note: IAM policy updates in `IaC/03-security.tf` were verified in HCL and require targeted `terraform apply` on AWS before live 30-day IAM deletion runs.)*
 
+### TC-12: Full Stack Hardening Verification Suite (`2027-01-02`)
+- **Method:** Executed automated Python verification across `Portal/api/app.py`, `Portal/frontend/index.html`, `Scripts/lifecycle.py`, `Portal/k8s/01-api.yaml`, `IaC/03-security.tf`, `IaC/monitoring_setup.sh`, and `.github/workflows/*.yml`.
+- **Actual Result:** **PASSED (`ALL_HARDENING_CHECKS_PASSED`)**
+  - **UI XSS / Unicode Fixes:** Verified numeric-ID `onclick` lookups (`openOffboardModal(${Number(emp.id)})`, preventing apostrophe syntax breaks/XSS on names like `O'Brien`) and NFD diacritic stripping (`"Zoë Müller" -> "zoe.muller"`).
+  - **Auth, Session & Probe Hardening:** Verified `/livez` liveness separation, `/api/auth/login` rate limiter (`429` after `10` attempts / `5 min`), individual `hr-specialist` `hr-admin` logins, immediate DB-backed Bearer revocation on offboarding, `409` concurrency guard on `Run Live`, and SES retry eligibility (`status IN ('nieuw', 'actief')`).
+  - **Lifecycle Engine Resilience & GDPR Erasure (`--mode local`):** Verified `fcntl.flock` concurrency serialization, per-employee exception isolation (`EMPLOYEE_RECONCILE_ERROR` without aborting subsequent employees), active Mover workspace role re-provisioning (`REPROVISION_WORKSPACE_ROLE_CHANGE`), and 30-day GDPR RDS PII anonymization (`HARD_OFFBOARD_ANONYMIZE_RDS` clearing `name`, `email`, `private_email`, and `password_hash`) plus Loki push integration (`LOKI_PUSH_URL`).
+  - **IaC / CI/CD / Monitoring:** Verified `Scripts/**` image rebuild trigger, `240s` SSM deploy polling loop, Prometheus `HRPortalAPIDown` + `K3sClusterNodesMissing` alerts, and narrowed `ec2:CreateTags` / `ssm:SendCommand` IAM conditions in `IaC/03-security.tf`.
+
 ---
 
 ## 3. Remaining Test Scope (Optional / Future Production)

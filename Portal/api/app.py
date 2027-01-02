@@ -7,6 +7,7 @@ import os
 import secrets
 import subprocess
 import sys
+import threading
 import time
 
 from flask import Flask, Response, g, jsonify, request
@@ -35,6 +36,14 @@ _SIGNING_SECRET = (
     or secrets.token_hex(32)
 )
 _TOKEN_SERIALIZER = URLSafeTimedSerializer(_SIGNING_SECRET, salt="innovatech-hr-portal-auth")
+
+# Simple per-pod sliding-window rate limit for /api/auth/login & concurrency lock for Run Live
+_LOGIN_ATTEMPTS: dict[str, list[float]] = {}
+_LOGIN_LOCK = threading.Lock()
+LOGIN_MAX_ATTEMPTS = 10
+LOGIN_WINDOW_SECONDS = 300
+_SYNC_LOCK = threading.Lock()
+_LAST_LIVE_DISPATCH_TS = 0.0
 
 # Prometheus metrics (REQ-NCA-P3-05 & Flavor A)
 REQUEST_COUNT = Counter(
@@ -110,6 +119,9 @@ def init_schema() -> None:
             cur.execute("SHOW COLUMNS FROM employees LIKE 'pending_cleanup_emails'")
             if not cur.fetchone():
                 cur.execute("ALTER TABLE employees ADD COLUMN pending_cleanup_emails TEXT NULL AFTER provisioned_email")
+            cur.execute("SHOW COLUMNS FROM employees LIKE 'provisioned_role'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE employees ADD COLUMN provisioned_role VARCHAR(50) NULL AFTER provisioned_email")
         conn.commit()
     finally:
         conn.close()
@@ -163,10 +175,10 @@ def send_welcome_email(
     if not ses_from:
         return "skipped", {"reason": "SES_FROM_EMAIL not configured in SSM (/innovatech/cs3/ses_from_email)"}
 
-    subject = f"Welcome to Innovatech Solutions — Your HR Portal Account ({event_label})"
+    subject = f"Welcome to Innovatech Solutions — HR Portal & Workspace Setup ({event_label})"
     body_text = (
         f"Hello {full_name},\n\n"
-        f"Welcome to Innovatech Solutions! Your employee account is ready ({event_label}).\n\n"
+        f"Welcome to Innovatech Solutions! Your HR Portal account is active and workspace setup has been initiated ({event_label}).\n\n"
         f"Account Details:\n"
         f"  - HR Portal URL:      {portal_url}\n"
         f"  - Work Email:         {work_email}\n"
@@ -176,7 +188,7 @@ def send_welcome_email(
         f"Next Steps:\n"
         f"1. Sign in to the HR Self-Service Portal using your Work Email and Temporary Password.\n"
         f"2. Open 'My Profile' and change your temporary password immediately.\n"
-        f"3. Once workspace provisioning completes, your managed Ubuntu EC2 Workspace ID appears in My Profile.\n\n"
+        f"3. Once workspace automation finishes (~3-5 minutes), your managed Ubuntu EC2 Workspace ID and SSM guide will appear in My Profile.\n\n"
         f"Best regards,\n"
         f"Innovatech Solutions — People Operations & Cloud Platform Team\n"
     )
@@ -210,7 +222,7 @@ def send_welcome_email(
 
 
 def authenticate_request():
-    """Verify cryptographic Bearer token on protected endpoints (ignores spoofable headers)."""
+    """Verify cryptographic Bearer token and enforce immediate DB-backed revocation."""
     auth_header = request.headers.get("Authorization", "")
     if not auth_header.startswith("Bearer "):
         return jsonify({"error": "Unauthorized: valid Bearer token required"}), 401
@@ -222,10 +234,23 @@ def authenticate_request():
     except BadSignature:
         return jsonify({"error": "Unauthorized: invalid session token"}), 401
 
-    g.identity = {
-        "email": str(payload.get("email", "")).lower(),
-        "role": str(payload.get("role", "")).lower(),
-    }
+    email = str(payload.get("email", "")).lower()
+    role = str(payload.get("role", "")).lower()
+    admin_email = os.environ.get("PORTAL_ADMIN_EMAIL", "hr@innovatech.nl").strip().lower()
+
+    # Enforce immediate session revocation if employee was offboarded/archived after token issue
+    if email and email != admin_email:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT status FROM employees WHERE email = %s", (email,))
+                emp_row = cur.fetchone()
+            if not emp_row or emp_row["status"] in ("vertrekt", "uit_dienst"):
+                return jsonify({"error": "Session revoked: account is offboarded or archived"}), 403
+        finally:
+            conn.close()
+
+    g.identity = {"email": email, "role": role}
     return None
 
 
@@ -253,6 +278,12 @@ def record_metrics(response):
         REQUEST_COUNT.labels(request.method, endpoint, str(response.status_code)).inc()
         REQUEST_LATENCY.labels(endpoint).observe(elapsed)
     return response
+
+
+@app.route("/livez", methods=["GET"])
+def livez():
+    """Lightweight Kubernetes liveness probe (does not fail on transient RDS outage)."""
+    return jsonify({"status": "alive"}), 200
 
 
 @app.route("/health", methods=["GET"])
@@ -342,6 +373,23 @@ def metrics():
     return Response(generate_latest(), mimetype=CONTENT_TYPE_LATEST)
 
 
+def _is_login_rate_limited(client_key: str) -> bool:
+    now = time.time()
+    with _LOGIN_LOCK:
+        hits = [t for t in _LOGIN_ATTEMPTS.get(client_key, []) if now - t < LOGIN_WINDOW_SECONDS]
+        _LOGIN_ATTEMPTS[client_key] = hits
+        if len(hits) >= LOGIN_MAX_ATTEMPTS:
+            return True
+        hits.append(now)
+        _LOGIN_ATTEMPTS[client_key] = hits
+        return False
+
+
+def _clear_login_attempts(client_key: str) -> None:
+    with _LOGIN_LOCK:
+        _LOGIN_ATTEMPTS.pop(client_key, None)
+
+
 @app.route("/api/auth/login", methods=["POST"])
 def login():
     """Verify user credentials server-side and issue a signed expiring session token."""
@@ -351,6 +399,12 @@ def login():
 
     if not email or not password:
         return jsonify({"error": "Email and password are required"}), 400
+
+    client_ip = (request.headers.get("X-Forwarded-For", "").split(",")[0].strip() or request.remote_addr or "unknown")
+    rate_key = f"{client_ip}:{email}"
+    if _is_login_rate_limited(rate_key):
+        log_audit("AUTH_RATE_LIMITED", email, {"client_ip": client_ip})
+        return jsonify({"error": "Too many failed login attempts. Please wait 5 minutes."}), 429
 
     admin_email = os.environ.get("PORTAL_ADMIN_EMAIL", "hr@innovatech.nl").strip().lower()
     admin_pass = os.environ.get("PORTAL_ADMIN_PASSWORD") or os.environ.get("DB_PASSWORD", "")
@@ -362,7 +416,7 @@ def login():
         try:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT email, status, password_hash FROM employees WHERE email = %s",
+                    "SELECT email, role, status, password_hash FROM employees WHERE email = %s",
                     (email,),
                 )
                 row = cur.fetchone()
@@ -383,8 +437,10 @@ def login():
         if not valid_emp_pw:
             log_audit("AUTH_LOGIN_FAILED", email, {"reason": "invalid_credentials"})
             return jsonify({"error": "Invalid email or password"}), 401
-        role = "employee"
+        # Individual HR Specialists receive their own auditable hr-admin session; all other roles get employee
+        role = "hr-admin" if str(row.get("role", "")).lower() == "hr-specialist" else "employee"
 
+    _clear_login_attempts(rate_key)
     token = _TOKEN_SERIALIZER.dumps({"email": email, "role": role})
     g.identity = {"email": email, "role": role}
     log_audit("AUTH_LOGIN_SUCCESS", email, {"portal_role": role})
@@ -760,8 +816,26 @@ def run_lifecycle_sync():
 
     if not dry_run:
         password = str(data.get("password", ""))
-        expected = os.environ.get("PORTAL_ADMIN_PASSWORD") or os.environ.get("DB_PASSWORD", "")
-        if not password or not expected or not hmac.compare_digest(password, expected):
+        admin_email = os.environ.get("PORTAL_ADMIN_EMAIL", "hr@innovatech.nl").strip().lower()
+        verified_live_pw = False
+        if g.identity["email"] == admin_email:
+            expected = os.environ.get("PORTAL_ADMIN_PASSWORD") or os.environ.get("DB_PASSWORD", "")
+            verified_live_pw = bool(password and expected and hmac.compare_digest(password, expected))
+        else:
+            conn = get_db_connection()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT status, password_hash FROM employees WHERE email = %s", (g.identity["email"],))
+                    actor_row = cur.fetchone()
+                verified_live_pw = bool(
+                    actor_row
+                    and actor_row["status"] not in ("vertrekt", "uit_dienst")
+                    and actor_row.get("password_hash")
+                    and check_password_hash(actor_row["password_hash"], password)
+                )
+            finally:
+                conn.close()
+        if not verified_live_pw:
             log_audit("LIFECYCLE_LIVE_DENIED", g.identity["email"], {"reason": "invalid_reauth_password"})
             return jsonify({"error": "Forbidden: valid password confirmation required for live run"}), 403
 
@@ -799,14 +873,14 @@ def run_lifecycle_sync():
         if proc.returncode != 0:
             return jsonify({"error": "Lifecycle dry-run failed", "stderr": proc.stderr[-500:], "actions": actions}), 500
 
-        # Preview AWS SES welcome emails for pending 'nieuw' hires with a private_email
+        # Preview AWS SES welcome emails for pending or retried hires with a private_email
         region, ses_from, portal_url = get_ses_config()
         conn = get_db_connection()
         try:
             with conn.cursor() as cur:
                 cur.execute(
                     "SELECT name, email, private_email, role, department FROM employees "
-                    "WHERE status = 'nieuw' AND private_email IS NOT NULL AND private_email <> '' "
+                    "WHERE status IN ('nieuw', 'actief') AND private_email IS NOT NULL AND private_email <> '' "
                     "AND welcome_email_sent_at IS NULL ORDER BY id ASC"
                 )
                 pending_mails = cur.fetchall()
@@ -828,26 +902,32 @@ def run_lifecycle_sync():
         log_audit("LIFECYCLE_SYNC_DRY_RUN", "SYSTEM", {"actions_count": len(actions)})
         return jsonify({"dry_run": True, "actions": actions}), 200
 
-    # Live run:
-    # 1) Run fast IAM reconciliation immediately if needed, and dispatch full Terraform/Ansible
-    #    workspace provisioning asynchronously to GitHub-Self-Hosted-Runner via AWS SSM.
-    import boto3
-    region = os.environ.get("AWS_REGION", "eu-central-1")
-    ec2 = boto3.client("ec2", region_name=region)
-    ssm = boto3.client("ssm", region_name=region)
+    # Live run concurrency guard to prevent overlapping Run Live dispatches
+    global _LAST_LIVE_DISPATCH_TS
+    if not _SYNC_LOCK.acquire(blocking=False):
+        return jsonify({"error": "Conflict: another Live Sync dispatch is currently starting."}), 409
+    try:
+        if time.time() - _LAST_LIVE_DISPATCH_TS < 20:
+            return jsonify({"error": "Live Sync was just dispatched seconds ago; please wait before re-running."}), 409
 
-    runners = ec2.describe_instances(
-        Filters=[
-            {"Name": "tag:Name", "Values": ["GitHub-Self-Hosted-Runner"]},
-            {"Name": "instance-state-name", "Values": ["running"]},
-        ]
-    ).get("Reservations", [])
-    if not runners or not runners[0].get("Instances"):
-        return jsonify({"error": "GitHub-Self-Hosted-Runner is not running; cannot provision workspaces."}), 503
+        # Live run: dispatch full Terraform/Ansible workspace provisioning asynchronously via SSM.
+        import boto3
+        region = os.environ.get("AWS_REGION", "eu-central-1")
+        ec2 = boto3.client("ec2", region_name=region)
+        ssm = boto3.client("ssm", region_name=region)
 
-    runner_id = runners[0]["Instances"][0]["InstanceId"]
+        runners = ec2.describe_instances(
+            Filters=[
+                {"Name": "tag:Name", "Values": ["GitHub-Self-Hosted-Runner"]},
+                {"Name": "instance-state-name", "Values": ["running"]},
+            ]
+        ).get("Reservations", [])
+        if not runners or not runners[0].get("Instances"):
+            return jsonify({"error": "GitHub-Self-Hosted-Runner is not running; cannot provision workspaces."}), 503
 
-    remote_script = """set -eu
+        runner_id = runners[0]["Instances"][0]["InstanceId"]
+
+        remote_script = """set -eu
 REPO=/opt/innovatech-cs3
 if [ ! -d "$REPO/.git" ]; then
   rm -rf "$REPO"
@@ -865,11 +945,15 @@ python3 Scripts/lifecycle.py --mode aws --provision-workspaces --actor "{actor}"
 unset DB_PASSWORD
 """.format(actor=g.identity["email"])
 
-    resp = ssm.send_command(
-        InstanceIds=[runner_id],
-        DocumentName="AWS-RunShellScript",
-        Parameters={"commands": [remote_script]},
-    )
+        resp = ssm.send_command(
+            InstanceIds=[runner_id],
+            DocumentName="AWS-RunShellScript",
+            Parameters={"commands": [remote_script]},
+        )
+        _LAST_LIVE_DISPATCH_TS = time.time()
+    finally:
+        _SYNC_LOCK.release()
+
     ssm_cmd_id = resp["Command"]["CommandId"]
     log_audit("LIFECYCLE_SYNC_LIVE_DISPATCHED", "SYSTEM", {"runner_id": runner_id, "ssm_command_id": ssm_cmd_id})
 
@@ -881,13 +965,13 @@ unset DB_PASSWORD
         }
     ]
 
-    # Issue fresh temporary Portal credentials & send AWS SES welcome emails for pending 'nieuw' hires
+    # Issue fresh temporary Portal credentials & send/retry AWS SES welcome emails for pending or previously failed hires
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT id, name, email, private_email, role, department FROM employees "
-                "WHERE status = 'nieuw' AND private_email IS NOT NULL AND private_email <> '' "
+                "WHERE status IN ('nieuw', 'actief') AND private_email IS NOT NULL AND private_email <> '' "
                 "AND welcome_email_sent_at IS NULL ORDER BY id ASC"
             )
             pending_mails = cur.fetchall()
@@ -900,7 +984,7 @@ unset DB_PASSWORD
                     fresh_pw,
                     emp["role"],
                     emp["department"],
-                    "Account Provisioned",
+                    "Workspace Activation Dispatched",
                 )
                 if mail_state == "sent":
                     cur.execute(

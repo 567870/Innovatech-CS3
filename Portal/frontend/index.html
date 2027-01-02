@@ -779,7 +779,13 @@
     }
 
     function slugifyPart(val) {
-      return val.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+      return val
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
     }
 
     function sanitizeWorkLocalInput(el) {
@@ -1067,11 +1073,11 @@
                 <td class="col-ws" data-label="Workspace">${emp.workspace_id ? `<span class="ws-code">${escapeHtml(emp.workspace_id)}</span>` : "&mdash;"}</td>
                 <td class="col-opts" data-label="Options">
                   <div class="opts-wrap">
-                    <button type="button" class="opts-btn" onclick="toggleOptionsMenu(${emp.id}, event)">Options &#9662;</button>
-                    <div id="menu-${emp.id}" class="opts-menu hidden">
-                      <button type="button" onclick="openEditModal(${emp.id})">Edit Details</button>
-                      <button type="button" onclick="openResetPwModal(${emp.id}, '${escapeHtml(emp.email)}')">Reset Password</button>
-                      <button type="button" class="danger-item" onclick="openOffboardModal(${emp.id}, '${escapeHtml(emp.name)}', '${escapeHtml(emp.email)}')">Offboard</button>
+                    <button type="button" class="opts-btn" onclick="toggleOptionsMenu(${Number(emp.id)}, event)">Options &#9662;</button>
+                    <div id="menu-${Number(emp.id)}" class="opts-menu hidden">
+                      <button type="button" onclick="openEditModal(${Number(emp.id)})">Edit Details</button>
+                      <button type="button" onclick="openResetPwModal(${Number(emp.id)})">Reset Password</button>
+                      <button type="button" class="danger-item" onclick="openOffboardModal(${Number(emp.id)})">Offboard</button>
                     </div>
                   </div>
                 </td>
@@ -1199,9 +1205,11 @@
       loadEmployees();
     }
 
-    function openResetPwModal(id, email) {
-      document.getElementById("resetPwId").value = id;
-      document.getElementById("resetPwTarget").textContent = `Set or auto-generate a new Portal login password for ${email}.`;
+    function openResetPwModal(id) {
+      const emp = cachedEmployees.find((e) => Number(e.id) === Number(id));
+      if (!emp) return;
+      document.getElementById("resetPwId").value = emp.id;
+      document.getElementById("resetPwTarget").textContent = `Set or auto-generate a new Portal login password for ${emp.email}.`;
       document.getElementById("resetPwInput").value = "";
       document.getElementById("resetPwModal").classList.remove("hidden");
     }
@@ -1244,12 +1252,14 @@
 
     let pendingRehire = null;
 
-    function openOffboardModal(id, name, email) {
+    function openOffboardModal(id) {
+      const emp = cachedEmployees.find((e) => Number(e.id) === Number(id));
+      if (!emp) return;
       openMenuId = null;
       document.querySelectorAll(".opts-menu").forEach((m) => m.classList.add("hidden"));
-      document.getElementById("offboardEmpId").value = id;
+      document.getElementById("offboardEmpId").value = emp.id;
       document.getElementById("offboardTargetText").textContent =
-        `Are you sure you want to offboard ${name} (${email})?`;
+        `Are you sure you want to offboard ${emp.name} (${emp.email})?`;
       document.getElementById("offboardModal").classList.remove("hidden");
     }
 

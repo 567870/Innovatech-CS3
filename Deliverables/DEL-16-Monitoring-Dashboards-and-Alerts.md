@@ -12,7 +12,7 @@ During the `DEL-14` load tests and `DEL-15` security checks, we relied on live t
 
 1. **Infrastructure Telemetry:** Prometheus scrapes `localhost:9090`, `localhost:9100` (`monitoring-node`), and auto-discovers all running EC2 instances tagged `Component=k3s` via `ec2_sd_configs` (`k3s-nodes:9100`).
 2. **Application Telemetry (`hr-api`):** Flask exposes `/metrics` (`hr_api_requests_total`, `hr_api_request_duration_seconds`). Nginx proxies `/metrics` **only** on internal port `:8081` (`NodePort 30081`), restricted by `k3s_nodes_sg` to `monitoring_sg`.
-3. **Centralized Logging:** Promtail DaemonSet (`Portal/k8s/06-promtail.yaml`) ships pod logs to Loki `:3100` with `720h` (30-day) GDPR retention and `compactor` enabled (`IaC/monitoring_setup.sh`).
+3. **Centralized Logging:** Promtail DaemonSet (`Portal/k8s/06-promtail.yaml`) ships pod logs to Loki `:3100`, and `Scripts/lifecycle.py` (`--mode aws`) pushes IAM/Workspace/GDPR audit events directly to `http://monitoring.innovatech.internal:3100/loki/api/v1/push` (`app="lifecycle-engine"`) with `720h` (30-day) GDPR retention and `compactor` enabled (`IaC/monitoring_setup.sh`).
 4. **Access Control:** `monitoring_sg` permits ports `3000`, `3100`, `9090` strictly from `10.0.0.0/16`. Engineers access Grafana via AWS SSM port forwarding (`localhost:3000`).
 
 ---
@@ -21,10 +21,14 @@ During the `DEL-14` load tests and `DEL-15` security checks, we relied on live t
 
 | Alert Name | PromQL Expression | For | Severity | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| `K3sNodeDown` | `up{job="k3s-nodes"} == 0` | `30s` | `critical` | Detects `k3s` node failure immediately |
+| `K3sNodeDown` | `up{job="k3s-nodes"} == 0` | `30s` | `critical` | Detects unreachable `node_exporter` on running `k3s` nodes |
+| `K3sClusterNodesMissing` | `count(up{job="k3s-nodes"} == 1) < 3` | `30s` | `critical` | Fires even if a stopped EC2 node drops out of `ec2_sd_configs` |
+| `HRPortalAPIDown` | `up{job="hr-api"} == 0 or absent(up{job="hr-api"})` | `30s` | `critical` | Detects complete HR Portal API metrics outage |
 | `HighNodeCPU` | `100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[2m])) * 100) > 80` | `2m` | `warning` | Warns before compute saturation |
 | `HighAPILatencyP95` | `histogram_quantile(0.95, sum(rate(hr_api_request_duration_seconds_bucket[2m])) by (le)) > 0.5` | `1m` | `warning` | Flags breach of `500ms` p95 SLA |
 | `HighAPIErrorRate` | `(sum(rate(hr_api_requests_total{status=~"5.."}[2m])) / clamp_min(sum(rate(hr_api_requests_total[2m])), 1)) > 0.01` | `1m` | `critical` | Flags `>1%` server-side `5xx` errors |
+
+> **Lab Monitoring Scope Note:** Stat panels in Row 1 use `or vector(0)` intentionally so zero-error periods render cleanly instead of `"No data"`, paired with `HRPortalAPIDown` / `K3sClusterNodesMissing` to guarantee real outages still trigger alerts. Automated Alertmanager notifications (Slack/Email webhooks) remain a production next step due to lab webhook/SES domain limits.
 
 ---
 

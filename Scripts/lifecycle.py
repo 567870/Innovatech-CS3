@@ -7,6 +7,7 @@ Covers: REQ-NCA-P3-01 (Joiner/Mover/Leaver, Idempotency, Dry-Run, UTC Audit Log)
 """
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -15,6 +16,7 @@ import secrets
 import sqlite3
 import subprocess
 import sys
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
@@ -73,6 +75,36 @@ class AuditLogger:
         print(line)
         with self.log_path.open("a", encoding="utf-8") as fh:
             fh.write(line + "\n")
+        if self.mode == "aws" and not self.dry_run:
+            self._push_to_loki(entry, line)
+
+    def _push_to_loki(self, entry: Dict[str, Any], raw_line: str) -> None:
+        loki_url = os.environ.get("LOKI_PUSH_URL", "http://monitoring.innovatech.internal:3100/loki/api/v1/push")
+        ts_ns = str(int(utc_now().timestamp() * 1_000_000_000))
+        payload = {
+            "streams": [
+                {
+                    "stream": {
+                        "app": "lifecycle-engine",
+                        "namespace": "hr-portal",
+                        "action": str(entry.get("action", "UNKNOWN")),
+                        "actor_role": "hr-admin",
+                    },
+                    "values": [[ts_ns, raw_line]],
+                }
+            ]
+        }
+        try:
+            req = urllib.request.Request(
+                loki_url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=2):
+                pass
+        except Exception:
+            pass
 
 
 # ==============================================================================
@@ -97,7 +129,10 @@ class LocalSQLiteDB:
                 status TEXT NOT NULL DEFAULT 'nieuw',
                 workspace_id TEXT NULL,
                 provisioned_email TEXT NULL,
+                provisioned_role TEXT NULL,
                 pending_cleanup_emails TEXT NULL,
+                private_email TEXT NULL,
+                password_hash TEXT NULL,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 offboarded_at TEXT NULL
@@ -107,8 +142,14 @@ class LocalSQLiteDB:
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(employees)").fetchall()}
         if "provisioned_email" not in cols:
             self.conn.execute("ALTER TABLE employees ADD COLUMN provisioned_email TEXT NULL")
+        if "provisioned_role" not in cols:
+            self.conn.execute("ALTER TABLE employees ADD COLUMN provisioned_role TEXT NULL")
         if "pending_cleanup_emails" not in cols:
             self.conn.execute("ALTER TABLE employees ADD COLUMN pending_cleanup_emails TEXT NULL")
+        if "private_email" not in cols:
+            self.conn.execute("ALTER TABLE employees ADD COLUMN private_email TEXT NULL")
+        if "password_hash" not in cols:
+            self.conn.execute("ALTER TABLE employees ADD COLUMN password_hash TEXT NULL")
         self.conn.commit()
 
     def seed_demo_data(self) -> None:
@@ -149,11 +190,28 @@ class LocalSQLiteDB:
         )
         self.conn.commit()
 
+    def set_provisioned_role(self, emp_id: int, role: str) -> None:
+        now_str = utc_now().strftime("%Y-%m-%d %H:%M:%S")
+        self.conn.execute(
+            "UPDATE employees SET provisioned_role=?, updated_at=? WHERE id=?",
+            (role, now_str, emp_id),
+        )
+        self.conn.commit()
+
     def clear_pending_cleanup(self, emp_id: int) -> None:
         now_str = utc_now().strftime("%Y-%m-%d %H:%M:%S")
         self.conn.execute(
             "UPDATE employees SET pending_cleanup_emails=NULL, updated_at=? WHERE id=?",
             (now_str, emp_id),
+        )
+        self.conn.commit()
+
+    def anonymize_hard_leaver(self, emp_id: int) -> None:
+        now_str = utc_now().strftime("%Y-%m-%d %H:%M:%S")
+        self.conn.execute(
+            "UPDATE employees SET name=?, email=?, private_email=NULL, password_hash=NULL, "
+            "provisioned_email=NULL, provisioned_role=NULL, pending_cleanup_emails=NULL, updated_at=? WHERE id=?",
+            ("Anonymized Former Employee", f"purged-{emp_id}@anonymized.local", now_str, emp_id),
         )
         self.conn.commit()
 
@@ -206,6 +264,7 @@ class RDSMySQLDB:
                     status VARCHAR(20) NOT NULL DEFAULT 'nieuw',
                     workspace_id VARCHAR(100) NULL,
                     provisioned_email VARCHAR(255) NULL,
+                    provisioned_role VARCHAR(50) NULL,
                     pending_cleanup_emails TEXT NULL,
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -216,9 +275,12 @@ class RDSMySQLDB:
             cur.execute("SHOW COLUMNS FROM employees LIKE 'provisioned_email'")
             if not cur.fetchone():
                 cur.execute("ALTER TABLE employees ADD COLUMN provisioned_email VARCHAR(255) NULL AFTER workspace_id")
+            cur.execute("SHOW COLUMNS FROM employees LIKE 'provisioned_role'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE employees ADD COLUMN provisioned_role VARCHAR(50) NULL AFTER provisioned_email")
             cur.execute("SHOW COLUMNS FROM employees LIKE 'pending_cleanup_emails'")
             if not cur.fetchone():
-                cur.execute("ALTER TABLE employees ADD COLUMN pending_cleanup_emails TEXT NULL AFTER provisioned_email")
+                cur.execute("ALTER TABLE employees ADD COLUMN pending_cleanup_emails TEXT NULL AFTER provisioned_role")
         self.conn.commit()
 
     def fetch_all_employees(self) -> List[Dict[str, Any]]:
@@ -236,9 +298,23 @@ class RDSMySQLDB:
             cur.execute("UPDATE employees SET provisioned_email=%s WHERE id=%s", (email, emp_id))
         self.conn.commit()
 
+    def set_provisioned_role(self, emp_id: int, role: str) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute("UPDATE employees SET provisioned_role=%s WHERE id=%s", (role, emp_id))
+        self.conn.commit()
+
     def clear_pending_cleanup(self, emp_id: int) -> None:
         with self.conn.cursor() as cur:
             cur.execute("UPDATE employees SET pending_cleanup_emails=NULL WHERE id=%s", (emp_id,))
+        self.conn.commit()
+
+    def anonymize_hard_leaver(self, emp_id: int) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(
+                "UPDATE employees SET name=%s, email=%s, private_email=NULL, password_hash=NULL, "
+                "provisioned_email=NULL, provisioned_role=NULL, pending_cleanup_emails=NULL WHERE id=%s",
+                ("Anonymized Former Employee", f"purged-{emp_id}@anonymized.local", emp_id),
+            )
         self.conn.commit()
 
     def update_employee_status(
@@ -641,6 +717,29 @@ def reconcile(
 
     for emp in employees:
         emp_id = emp["id"]
+        email = emp.get("email", f"unknown-{emp_id}")
+        try:
+            _reconcile_employee(db, iam, ws_manager, role_map, retention_days, audit, dry_run, emp)
+        except Exception as exc:
+            audit.record(
+                email,
+                "EMPLOYEE_RECONCILE_ERROR",
+                {"emp_id": emp_id, "error": str(exc).strip()[:200]},
+            )
+
+
+def _reconcile_employee(
+    db: Any,
+    iam: Any,
+    ws_manager: Optional[Any],
+    role_map: Dict[str, List[str]],
+    retention_days: int,
+    audit: AuditLogger,
+    dry_run: bool,
+    emp: Dict[str, Any],
+) -> None:
+    if True:
+        emp_id = emp["id"]
         name = emp["name"]
         email = emp["email"]
         username = email_to_iam_username(email)
@@ -649,7 +748,7 @@ def reconcile(
 
         if role not in role_map:
             audit.record(email, "SKIP_UNKNOWN_ROLE", {"role": role}, is_mutation=False)
-            continue
+            return
 
         # --- CLEANUP STALE IDENTITIES FROM PRIOR EMAIL RENAMES ---
         raw_pending = emp.get("pending_cleanup_emails")
@@ -708,7 +807,7 @@ def reconcile(
                     iam.remove_user_from_group(username, grp)
                 audit.record(email, "REMOVE_FROM_IAM_GROUP", {"group": grp, "reason": "role_change_mover"})
 
-            # Provision digital workspace if enabled and employee doesn't have one yet
+            # Provision digital workspace if missing, OR re-provision if role changed on active workspace (Mover)
             if ws_manager and not emp.get("workspace_id"):
                 if dry_run:
                     planned_slug = email_to_workspace_slug(email)
@@ -716,10 +815,39 @@ def reconcile(
                 else:
                     ws_id = ws_manager.provision(name=name, email=email, role=role)
                     db.set_workspace_id(emp_id, ws_id)
+                    db.set_provisioned_role(emp_id, role)
                     audit.record(email, "PROVISION_WORKSPACE", {"workspace_id": ws_id, "role": role})
+            elif (
+                ws_manager
+                and emp.get("workspace_id")
+                and emp.get("provisioned_role")
+                and emp["provisioned_role"] != role
+            ):
+                if dry_run:
+                    audit.record(
+                        email,
+                        "REPROVISION_WORKSPACE_ROLE_CHANGE",
+                        {"from_role": emp["provisioned_role"], "to_role": role, "workspace_id": emp["workspace_id"]},
+                    )
+                else:
+                    if isinstance(ws_manager, TerraformWorkspaceManager):
+                        ws_manager.destroy(name=name, email=email, role=emp["provisioned_role"])
+                    else:
+                        ws_manager.destroy(email=email, role=emp["provisioned_role"])
+                    ws_id = ws_manager.provision(name=name, email=email, role=role)
+                    db.set_workspace_id(emp_id, ws_id)
+                    db.set_provisioned_role(emp_id, role)
+                    audit.record(
+                        email,
+                        "REPROVISION_WORKSPACE_ROLE_CHANGE",
+                        {"from_role": emp["provisioned_role"], "to_role": role, "workspace_id": ws_id},
+                    )
 
-            if not dry_run and emp.get("provisioned_email") != email:
-                db.set_provisioned_email(emp_id, email)
+            if not dry_run:
+                if emp.get("provisioned_email") != email:
+                    db.set_provisioned_email(emp_id, email)
+                if emp.get("provisioned_role") != role:
+                    db.set_provisioned_role(emp_id, role)
 
             if status == "nieuw":
                 if not dry_run:
@@ -769,6 +897,14 @@ def reconcile(
                         "HARD_OFFBOARD_DELETE_IAM_USER",
                         {"offboarded_at": utc_iso(offboarded_at), "retention_days": retention_days},
                     )
+                if not str(email).endswith("@anonymized.local"):
+                    if not dry_run:
+                        db.anonymize_hard_leaver(emp_id)
+                    audit.record(
+                        email,
+                        "HARD_OFFBOARD_ANONYMIZE_RDS",
+                        {"emp_id": emp_id, "retention_days": retention_days},
+                    )
 
 
 def main() -> int:
@@ -803,10 +939,15 @@ def main() -> int:
         if args.provision_workspaces:
             ws_manager = TerraformWorkspaceManager(WORKSPACES_TF_DIR)
 
+    lock_path = Path("/tmp/innovatech-lifecycle.lock")
+    lock_fh = lock_path.open("w", encoding="utf-8")
     try:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
         reconcile(db, iam, ws_manager, matrix, audit, dry_run=args.dry_run)
         audit.record("SYSTEM", "SYNC_RUN_SUMMARY", {"total_changes": audit.change_count}, is_mutation=False)
     finally:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+        lock_fh.close()
         db.close()
 
     return 0

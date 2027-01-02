@@ -30,9 +30,10 @@ flowchart LR
 
 | Header / Endpoint | Required For | Behavior |
 | :--- | :--- | :--- |
-| `POST /api/auth/login` | Obtaining a session token | Accepts `{ "email", "password" }`. Verifies HR admin or per-employee PBKDF2/scrypt `password_hash` (blocks `vertrekt`/`uit_dienst` with `403`). Returns `{ "token", "email", "portal_role", "expires_in": 28800 }` (`200`) or `401`. |
+| `POST /api/auth/login` | Obtaining a session token | Verifies HR admin (`PORTAL_ADMIN_PASSWORD` / individual `hr-specialist` accounts) or per-employee PBKDF2 `password_hash` (blocks `vertrekt`/`uit_dienst` with `403`). Sliding-window rate limit enforces `10` attempts / `5 min` (`429` on brute-force). Returns `{ "token", "email", "portal_role", "expires_in": 28800 }`. |
 | `POST /api/auth/change-password` | Employee password update | Authenticated `employee` verifies `current_password` and updates their own `password_hash` (`new_password` >= 8 chars). |
-| `Authorization: Bearer <token>` | All `/api/employees*` & `/api/system/status` endpoints | Verified server-side (`401` if missing/expired/invalid). `hr-admin` can list/create/edit/reset-password/offboard; `employee` can only read their own record (`403` on admin write endpoints). |
+| `Authorization: Bearer <token>` | All `/api/employees*` & `/api/system/status` endpoints | Verified server-side (`401` if missing/expired/invalid) with **live RDS status check** on DB-backed tokens so offboarded/archived sessions are revoked immediately (`403`) rather than staying valid for 8 hours. `hr-admin` (including individual `hr-specialist` accounts) can list/create/edit/reset-password/offboard; `employee` can only read their own record. |
+| `GET /livez` vs `GET /health` | Kubernetes probes | `/livez` returns `200` whenever Flask is responsive (`livenessProbe`), while `/health` checks live RDS connectivity (`readinessProbe`) so a transient DB outage never crash-loops API pods. |
 
 ---
 

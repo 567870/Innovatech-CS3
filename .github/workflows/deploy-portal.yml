@@ -57,15 +57,27 @@ jobs:
               or get_opt("/innovatech/cs3/smtp_user")
           )
 
+          admin_pw = get_opt("/innovatech/cs3/portal_admin_password")
+          auth_secret = get_opt("/innovatech/cs3/auth_secret")
+          for s in (admin_pw, auth_secret):
+              if s:
+                  print(f"::add-mask::{s}", file=__import__("sys").stderr)
+
+          secret_data = {
+              "SES_FROM_EMAIL": ses_from,
+              "PORTAL_PUBLIC_URL": os.environ.get("PORTAL_PUBLIC_URL") or get_opt("/innovatech/cs3/portal_url"),
+          }
+          if admin_pw:
+              secret_data["PORTAL_ADMIN_PASSWORD"] = admin_pw
+          if auth_secret:
+              secret_data["PORTAL_AUTH_SECRET"] = auth_secret
+
           secret_obj = {
               "apiVersion": "v1",
               "kind": "Secret",
               "metadata": {"name": "hr-smtp-secret", "namespace": "hr-portal"},
               "type": "Opaque",
-              "stringData": {
-                  "SES_FROM_EMAIL": ses_from,
-                  "PORTAL_PUBLIC_URL": os.environ.get("PORTAL_PUBLIC_URL") or get_opt("/innovatech/cs3/portal_url"),
-              },
+              "stringData": secret_data,
           }
           print(base64.b64encode(json.dumps(secret_obj).encode("utf-8")).decode("ascii"))
           PYEOF
@@ -109,10 +121,15 @@ jobs:
             --query "Command.CommandId" \
             --output text)
 
-          echo "SSM Command ID: $CMD_ID (waiting for rollout...)"
-          aws ssm wait command-executed --region eu-central-1 --command-id "$CMD_ID" --instance-id "$K3S_ID" || true
-
-          STATUS=$(aws ssm get-command-invocation --region eu-central-1 --command-id "$CMD_ID" --instance-id "$K3S_ID" --query "Status" --output text)
+          echo "SSM Command ID: $CMD_ID (waiting up to 240s for rollout...)"
+          STATUS="InProgress"
+          for i in $(seq 1 40); do
+            STATUS=$(aws ssm get-command-invocation --region eu-central-1 --command-id "$CMD_ID" --instance-id "$K3S_ID" --query "Status" --output text 2>/dev/null || echo "Pending")
+            if [ "$STATUS" = "Success" ] || [ "$STATUS" = "Failed" ] || [ "$STATUS" = "Cancelled" ] || [ "$STATUS" = "TimedOut" ]; then
+              break
+            fi
+            sleep 6
+          done
           echo "=== Remote Output ==="
           aws ssm get-command-invocation --region eu-central-1 --command-id "$CMD_ID" --instance-id "$K3S_ID" --query "StandardOutputContent" --output text
           echo "=== Remote Stderr ==="

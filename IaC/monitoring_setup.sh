@@ -105,6 +105,20 @@ groups:
           severity: critical
         annotations:
           summary: "k3s cluster node is unreachable"
+      - alert: K3sClusterNodesMissing
+        expr: count(up{job="k3s-nodes"} == 1) < 3
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Fewer than 3 k3s nodes are running/reporting metrics"
+      - alert: HRPortalAPIDown
+        expr: up{job="hr-api"} == 0 or absent(up{job="hr-api"})
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "HR Portal API metrics target is unreachable"
       - alert: HighNodeCPU
         expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[2m])) * 100) > 80
         for: 2m
