@@ -15,8 +15,9 @@ In `DEL-09` through `DEL-11`, we containerized the 3-tier HR Self-Service Portal
 flowchart LR
     Client["HR Browser / k6"] -->|HTTP :80| ALB["main-alb"]
     ALB -->|NodePort :30080| Nginx["hr-frontend (Nginx :8080)"]
-    Nginx -->|/health & /api/*| API["hr-api (Flask :5000)"]
+    Nginx -->|/health & /api/*| API["hr-api (Flask + Boto3 :5000)"]
     API -->|TCP :3306| DB[("main-mysql-db (RDS)")]
+    API -->|HTTPS :443 Run Live| SES["AWS SES + SSM Runner"]
     Prom["Prometheus (Monitoring-Server)"] -->|Internal :30081/metrics| Nginx
 ```
 

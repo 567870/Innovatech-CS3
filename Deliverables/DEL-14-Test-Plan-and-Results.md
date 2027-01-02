@@ -12,10 +12,11 @@ Following the API contract (`DEL-12`) and the automated `k6` pipeline setup (`DE
 
 ```mermaid
 flowchart LR
-    K6["k6 on Private Runner"] -->|50 -> 300 VUs| ALB["main-alb"]
+    K6["k6 / Browser"] -->|25 -> 300 VUs| ALB["main-alb"]
     ALB --> FE["hr-frontend (2 pods)"]
     FE --> API["hr-api (HPA: 2 -> 6 pods)"]
-    API --> RDS[("main-mysql-db")]
+    API -->|TCP :3306| RDS[("main-mysql-db")]
+    API -->|HTTPS :443| SES["AWS SES + SSM Runner"]
     API -->|Metrics :30081| Prom["Prometheus"]
 ```
 

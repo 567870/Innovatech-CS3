@@ -12,8 +12,9 @@
 
 ## New Diagrams Ready to Paste (Replace Old Architecture / Lifecycle Diagrams)
 
-1. **`Deliverables/Diagrams/CS3-Unified-Cloud-k3s-Architecture.png`** — Insert into **`DEL-02`** (and optionally `DEL-03` / `DEL-10`). Shows `k3s-Server` + `k3s-Agent-1a/1b`, all 4 subnet tiers, Security Groups, `hr-frontend` (`:8080` / `:8081`), `hr-api` (HPA `2-6`), `Monitoring-Server` (`:3100` Loki `720h`, `:30081`), `GitHub-Self-Hosted-Runner`, and **Isolated Private DB Subnets** (`10.0.30.0/24` & `10.0.31.0/24`).
-2. **`Deliverables/Diagrams/CS3-Employee-Lifecycle-Process.png`** — Insert into **`DEL-01`**, **`DEL-05`**, and **`DEL-06`**. Replaces loose lifecycle tables with a clear end-to-end process diagram (HR Portal → RDS `employees` → `lifecycle.py` → Joiner / Mover / Soft Leaver / Hard Leaver).
+1. **`Deliverables/Diagrams/CS3-Unified-Cloud-k3s-Architecture.png`** — Insert into **`DEL-02`** (and optionally `DEL-03` / `DEL-10`). Shows `k3s-Server` + `k3s-Agent-1a/1b`, all 4 subnet tiers, Security Groups, `hr-frontend` (`:8080` / `:8081`), `hr-api` (HPA `2-6`), `Monitoring-Server` (`:3100` Loki `720h`, `:30081`), `GitHub-Self-Hosted-Runner` (`github-runner-least-privilege`), **AWS SES (`eu-central-1` `:443`)**, **Employee XFCE4/xRDP Workspaces (`:3389` via SSM)**, and **Isolated Private DB Subnets** (`10.0.30.0/24` & `10.0.31.0/24`).
+2. **`Deliverables/Diagrams/CS3-Employee-Lifecycle-Process.png`** — Insert into **`DEL-01`**, **`DEL-05`**, and **`DEL-06`**. End-to-end process diagram (HR Portal `@innovatech.nl` + `Private Email` → RDS `employees` → `Dry Run` / `Run Live` → Joiner + **XFCE4 Desktop + AWS SES** / Mover / Soft Leaver / **Rehire** / Hard Leaver).
+3. **`Deliverables/Diagrams/CS3-Portal-API-and-k6-Flow.png`** — Insert into **`DEL-12`** and **`DEL-14`** (clean high-resolution replacement for Mermaid request/load flow: Browser / `k6` → `main-alb` → `hr-frontend` → `hr-api` → RDS / AWS SES / SSM Runner / Monitoring).
 
 ---
 
