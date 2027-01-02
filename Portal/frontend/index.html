@@ -311,8 +311,8 @@
                 <th class="col-dept">Department</th>
                 <th class="col-role">Role</th>
                 <th class="col-status">Status</th>
-                <th class="col-ws">Offboarded</th>
-                <th class="col-opts">GDPR Window</th>
+                <th class="col-ws">Offboarded / GDPR</th>
+                <th class="col-opts">Actions</th>
               </tr>
             </thead>
             <tbody id="archiveTableBody"></tbody>
@@ -432,6 +432,40 @@
       </div>
     </div>
 
+    <!-- Rehire Archived Employee Modal -->
+    <div id="rehireModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeRehireModal()">
+      <div class="modal">
+        <h2 style="margin-bottom:8px;">Rehire Archived Employee</h2>
+        <p id="rehireTarget" style="font-size:13px;color:#475569;margin:0 0 12px;"></p>
+        <form class="stack" onsubmit="submitRehire(event)">
+          <input type="hidden" id="rehireEmpId" />
+          <div class="field">
+            <label for="rehireRole">Role</label>
+            <select id="rehireRole" onchange="syncRehireDepartment()">
+              <option value="software-engineer">Software Engineer</option>
+              <option value="platform-engineer">Platform &amp; Cloud Engineer</option>
+              <option value="hr-specialist">HR &amp; People Operations</option>
+              <option value="customer-support">Customer Support Specialist</option>
+              <option value="finance-ops">Finance &amp; Payroll Specialist</option>
+              <option value="security-analyst">Security &amp; Compliance Analyst</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="rehireDept">Department (Auto)</label>
+            <input id="rehireDept" readonly style="background:#f8fafc;color:#334155;" required />
+          </div>
+          <div class="field">
+            <label for="rehirePassword">New Portal Password (leave blank to auto-generate)</label>
+            <input id="rehirePassword" type="password" minlength="8" placeholder="Auto-generate secure password" />
+          </div>
+          <div class="row" style="justify-content:flex-end;">
+            <button type="button" class="secondary" onclick="closeRehireModal()">Cancel</button>
+            <button type="submit">Confirm Rehire</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <!-- Password Re-entry Modal for Live Sync -->
     <div id="liveModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeLiveConfirm()">
       <div class="modal">
@@ -499,6 +533,11 @@
     function syncEditDepartment() {
       const role = document.getElementById("editRole").value;
       if (ROLE_META[role]) document.getElementById("editDept").value = ROLE_META[role].dept;
+    }
+
+    function syncRehireDepartment() {
+      const role = document.getElementById("rehireRole").value;
+      if (ROLE_META[role]) document.getElementById("rehireDept").value = ROLE_META[role].dept;
     }
 
     function getSession() {
@@ -768,8 +807,13 @@
                 <td class="col-dept" data-label="Department">${escapeHtml(emp.department)}</td>
                 <td class="col-role" data-label="Role">${escapeHtml(roleLabel)}</td>
                 <td class="col-status" data-label="Status"><span class="pill uit_dienst">Archived</span></td>
-                <td class="col-ws" data-label="Offboarded">${escapeHtml(offDate)}</td>
-                <td class="col-opts" data-label="GDPR Window"><span style="font-size:12px;color:#475569;">${escapeHtml(daysUntilGdprPurge(emp.offboarded_at))}</span></td>
+                <td class="col-ws" data-label="Offboarded / GDPR">
+                  <div>${escapeHtml(offDate)}</div>
+                  <span class="sub-email">${escapeHtml(daysUntilGdprPurge(emp.offboarded_at))}</span>
+                </td>
+                <td class="col-opts" data-label="Actions">
+                  <button type="button" style="padding:6px 12px;font-size:12px;" onclick="openRehireModal(${emp.id})">Rehire</button>
+                </td>
               </tr>`;
           }).join("");
     }
@@ -909,6 +953,43 @@
       const data = await res.json();
       if (!res.ok) return setMessage(data.error || "Offboard failed", true);
       setMessage(`Offboarding initiated for ${data.email}`);
+      loadEmployees();
+    }
+
+    function openRehireModal(id) {
+      const emp = cachedEmployees.find((e) => e.id === id);
+      if (!emp) return;
+      document.getElementById("rehireEmpId").value = emp.id;
+      document.getElementById("rehireTarget").textContent = `Reactivate ${emp.name} (${emp.email}) as Onboarding ('nieuw') for IAM & Workspace provisioning.`;
+      document.getElementById("rehireRole").value = emp.role;
+      syncRehireDepartment();
+      document.getElementById("rehirePassword").value = "";
+      document.getElementById("rehireModal").classList.remove("hidden");
+    }
+
+    function closeRehireModal() {
+      document.getElementById("rehireModal").classList.add("hidden");
+    }
+
+    async function submitRehire(event) {
+      event.preventDefault();
+      const id = document.getElementById("rehireEmpId").value;
+      const payload = {
+        role: document.getElementById("rehireRole").value,
+        department: document.getElementById("rehireDept").value.trim(),
+        password: document.getElementById("rehirePassword").value.trim(),
+      };
+      const res = await fetch(`/api/employees/${id}/rehire`, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || "Rehire failed"); return; }
+      closeRehireModal();
+      switchTab("directory");
+      setMessage(`Rehired ${data.name} (${data.email}) — run Dry Run / Run Live to restore IAM & Workspace.`);
+      if (data.temporary_password) showCredentialBanner(data.email, data.temporary_password);
       loadEmployees();
     }
 

@@ -408,7 +408,17 @@ def create_employee():
             "temporary_password": initial_password,
         }), 201
     except pymysql.err.IntegrityError:
-        return jsonify({"error": f"Employee {email} already exists"}), 409
+        with conn.cursor() as cur:
+            cur.execute("SELECT status FROM employees WHERE email = %s", (email,))
+            existing = cur.fetchone()
+        if existing and existing.get("status") == "uit_dienst":
+            return jsonify({
+                "error": (
+                    f"Employee {email} already exists in Archive. "
+                    "You can rehire them by opening the Archive tab and clicking Rehire next to their record."
+                )
+            }), 409
+        return jsonify({"error": f"Employee {email} already exists in the active directory."}), 409
     finally:
         conn.close()
 
@@ -427,6 +437,10 @@ def update_employee(emp_id: int):
             existing = cur.fetchone()
             if not existing:
                 return jsonify({"error": "Employee not found"}), 404
+            if existing["status"] in ("vertrekt", "uit_dienst"):
+                return jsonify({
+                    "error": "Cannot edit an offboarding or archived employee; use Rehire in the Archive tab."
+                }), 400
 
             name = str(data.get("name", existing["name"])).strip()
             email = str(data.get("email", existing["email"])).strip().lower()
@@ -510,10 +524,63 @@ def offboard_employee(emp_id: int):
             existing = cur.fetchone()
             if not existing:
                 return jsonify({"error": "Employee not found"}), 404
+            if existing["status"] in ("vertrekt", "uit_dienst"):
+                return jsonify({"error": "Employee is already offboarding or archived."}), 400
             cur.execute("UPDATE employees SET status = 'vertrekt' WHERE id = %s", (emp_id,))
         conn.commit()
         log_audit("HR_OFFBOARD_REQUEST", existing["email"], {"from": existing["status"], "to": "vertrekt"})
         return jsonify({"id": emp_id, "email": existing["email"], "status": "vertrekt"}), 200
+    finally:
+        conn.close()
+
+
+@app.route("/api/employees/<int:emp_id>/rehire", methods=["POST"])
+def rehire_employee(emp_id: int):
+    """Reactivate an archived employee back to onboarding ('nieuw') with fresh Portal credentials."""
+    denied = require_hr_admin()
+    if denied:
+        return denied
+
+    data = request.get_json(silent=True) or {}
+    raw_password = str(data.get("password", "")).strip()
+    if raw_password and len(raw_password) < 8:
+        return jsonify({"error": "Password must be at least 8 characters"}), 400
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT name, email, role, department, status FROM employees WHERE id = %s",
+                (emp_id,),
+            )
+            existing = cur.fetchone()
+            if not existing:
+                return jsonify({"error": "Employee not found"}), 404
+            if existing["status"] != "uit_dienst":
+                return jsonify({"error": "Only archived employees can be rehired."}), 400
+
+            role = str(data.get("role", existing["role"])).strip().lower()
+            department = str(data.get("department", existing["department"])).strip()
+            if role not in ALLOWED_ROLES or not department:
+                return jsonify({"error": "Valid role and department are required"}), 400
+
+            new_pw = raw_password or secrets.token_urlsafe(9)
+            cur.execute(
+                "UPDATE employees SET status = 'nieuw', role = %s, department = %s, "
+                "password_hash = %s, offboarded_at = NULL, workspace_id = NULL WHERE id = %s",
+                (role, department, generate_password_hash(new_pw), emp_id),
+            )
+        conn.commit()
+        log_audit("HR_REHIRE_REQUEST", existing["email"], {"role": role, "department": department})
+        return jsonify({
+            "id": emp_id,
+            "name": existing["name"],
+            "email": existing["email"],
+            "role": role,
+            "department": department,
+            "status": "nieuw",
+            "temporary_password": new_pw,
+        }), 200
     finally:
         conn.close()
 

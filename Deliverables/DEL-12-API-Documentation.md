@@ -150,7 +150,7 @@ Creates a new employee record with `status = 'nieuw'`, hashes their optional or 
     ```
   - `400 Bad Request` — Missing required field, invalid `role`, or password `< 8` characters
   - `403 Forbidden` (`Forbidden: hr-admin role required`)
-  - `409 Conflict` (`Employee <email> already exists`)
+  - `409 Conflict` (`Employee <email> already exists in the active directory.` or `Employee <email> already exists in Archive. You can rehire them by opening the Archive tab and clicking Rehire next to their record.`)
 
 ---
 
@@ -172,6 +172,12 @@ Updates `name`, `email`, `role`, and `department` for an existing employee (used
   - `400 Bad Request` (`Valid name, email, department, and role are required`)
   - `403 Forbidden` (`Forbidden: hr-admin role required`)
   - `404 Not Found` (`Employee not found`)
+
+### 3.6b Rehire Archived Employee — `POST /api/employees/<int:emp_id>/rehire`
+Reactivates an archived (`uit_dienst`) employee back to `'nieuw'`, resets `offboarded_at` / `workspace_id`, optionally updates `role`/`department`, generates a new `temporary_password`, and emits `HR_REHIRE_REQUEST` to Loki so `Scripts/lifecycle.py` restores their IAM group memberships and provisions a fresh workspace.
+
+- **Headers:** `Authorization: Bearer <hr-admin-token>`, `Content-Type: application/json`
+- **Responses:** `200 OK` (with `temporary_password`), `400 Bad Request` (`Only archived employees can be rehired.`), `403 Forbidden`, `404 Not Found`.
   - `409 Conflict` (`Another employee already uses that email address`)
 
 ### 3.5b Reset Employee Portal Password — `POST /api/employees/<int:emp_id>/reset-password`
@@ -194,6 +200,12 @@ Transitions an employee's `status` to `'vertrekt'` for downstream revocation by 
     ```
   - `403 Forbidden` (`Forbidden: hr-admin role required`)
   - `404 Not Found` (`Employee not found`)
+
+### 3.6b Rehire Archived Employee — `POST /api/employees/<int:emp_id>/rehire`
+Reactivates an archived (`uit_dienst`) employee back to `'nieuw'`, resets `offboarded_at` / `workspace_id`, optionally updates `role`/`department`, generates a new `temporary_password`, and emits `HR_REHIRE_REQUEST` to Loki so `Scripts/lifecycle.py` restores their IAM group memberships and provisions a fresh workspace.
+
+- **Headers:** `Authorization: Bearer <hr-admin-token>`, `Content-Type: application/json`
+- **Responses:** `200 OK` (with `temporary_password`), `400 Bad Request` (`Only archived employees can be rehired.`), `403 Forbidden`, `404 Not Found`.
 
 ---
 
