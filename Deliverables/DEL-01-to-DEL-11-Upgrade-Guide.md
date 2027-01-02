@@ -39,6 +39,8 @@
 
 ### `DEL-03` — Initial IaC Scripts
 - **Action:** Replace any `"air-gapped"` wording with `"isolated private DB subnets"`.
+- **Add Security Evolution Note (`github-runner-role`):**
+  > *"Note on IAM Evolution: During initial Phase 1 prototyping (`DEL-03`), `github-runner-role` was temporarily attached to `AdministratorAccess` to avoid multi-service `AccessDenied` blockers while bootstrapping Terraform and CI/CD. During Phase 4 security hardening (`DEL-15`), `AdministratorAccess` was detached via Terraform and replaced with the scoped inline policy `github-runner-least-privilege` (restricting the runner strictly to `/innovatech/cs3/*` SSM parameters, `ssm:SendCommand`, `/innovatech/*` IAM users, `Component=workspace` EC2 instances, and `cs3-workspaces/*` Terraform state)."*
 - **Paste before the Terraform files table:**
   > *"Building directly on the four-tier VPC and Multi-AZ `k3s` topology designed in `DEL-02`, the Terraform modules in `IaC/` (`00-providers.tf` through `11-budget.tf`) codify the exact network, security groups, RDS database, `k3s` cluster, monitoring host, self-hosted runner, and monthly budget so the entire foundation can be destroyed and rebuilt identically."*
 - **Paste at the end of `DEL-03`:**

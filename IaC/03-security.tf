@@ -276,9 +276,149 @@ resource "aws_iam_role_policy_attachment" "runner_ssm" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
-resource "aws_iam_role_policy_attachment" "runner_admin" {
-  role       = aws_iam_role.runner_role.name
-  policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
+resource "aws_iam_role_policy" "runner_least_privilege" {
+  name = "github-runner-least-privilege"
+  role = aws_iam_role.runner_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "RunnerSecretsAndSSMDiscovery"
+        Effect = "Allow"
+        Action = [
+          "ssm:GetParameter"
+        ]
+        Resource = "arn:aws:ssm:${var.aws_region}:*:parameter/innovatech/cs3/*"
+      },
+      {
+        Sid    = "RunnerDeployToK3sViaSSM"
+        Effect = "Allow"
+        Action = [
+          "ssm:SendCommand"
+        ]
+        Resource = [
+          "arn:aws:ec2:${var.aws_region}:*:instance/*",
+          "arn:aws:ssm:${var.aws_region}::document/AWS-RunShellScript"
+        ]
+      },
+      {
+        Sid    = "RunnerSSMInvocationStatus"
+        Effect = "Allow"
+        Action = [
+          "ssm:GetCommandInvocation",
+          "ssm:ListCommandInvocations"
+        ]
+        Resource = "*"
+      },
+      {
+        Sid    = "RunnerReadOnlyInfrastructureDiscovery"
+        Effect = "Allow"
+        Action = [
+          "ec2:Describe*",
+          "elasticloadbalancing:DescribeLoadBalancers",
+          "sts:GetCallerIdentity"
+        ]
+        Resource = "*"
+      },
+      {
+        Sid    = "RunnerLifecycleIAMUserLookup"
+        Effect = "Allow"
+        Action = [
+          "iam:GetUser"
+        ]
+        Resource = "arn:aws:iam::*:user/*"
+      },
+      {
+        Sid    = "RunnerLifecycleIAMScopedMutations"
+        Effect = "Allow"
+        Action = [
+          "iam:CreateUser",
+          "iam:DeleteUser",
+          "iam:TagUser",
+          "iam:ListGroupsForUser",
+          "iam:AddUserToGroup",
+          "iam:RemoveUserFromGroup",
+          "iam:ListAccessKeys",
+          "iam:UpdateAccessKey",
+          "iam:DeleteAccessKey",
+          "iam:GetGroup"
+        ]
+        Resource = [
+          "arn:aws:iam::*:user/innovatech/*",
+          "arn:aws:iam::*:group/innovatech/*"
+        ]
+      },
+      {
+        Sid    = "RunnerWorkspaceProfilePassRole"
+        Effect = "Allow"
+        Action = [
+          "iam:GetInstanceProfile"
+        ]
+        Resource = "arn:aws:iam::*:instance-profile/cs3-workspace-profile"
+      },
+      {
+        Sid    = "RunnerWorkspacePassRoleOnly"
+        Effect = "Allow"
+        Action = [
+          "iam:PassRole"
+        ]
+        Resource = "arn:aws:iam::*:role/cs3-workspace-role"
+        Condition = {
+          StringEquals = {
+            "iam:PassedToService" = "ec2.amazonaws.com"
+          }
+        }
+      },
+      {
+        Sid    = "RunnerWorkspaceProvisioning"
+        Effect = "Allow"
+        Action = [
+          "ec2:RunInstances",
+          "ec2:CreateTags",
+          "ec2:DeleteTags"
+        ]
+        Resource = "*"
+      },
+      {
+        Sid    = "RunnerWorkspaceLifecycleScopedTermination"
+        Effect = "Allow"
+        Action = [
+          "ec2:TerminateInstances",
+          "ec2:StopInstances",
+          "ec2:StartInstances",
+          "ec2:ModifyInstanceAttribute"
+        ]
+        Resource = "arn:aws:ec2:${var.aws_region}:*:instance/*"
+        Condition = {
+          StringEquals = {
+            "aws:ResourceTag/Component" = "workspace"
+          }
+        }
+      },
+      {
+        Sid    = "RunnerWorkspaceTerraformStateBucketList"
+        Effect = "Allow"
+        Action = [
+          "s3:ListBucket"
+        ]
+        Resource = "arn:aws:s3:::tf-state-hamdan-2026-lab"
+      },
+      {
+        Sid    = "RunnerWorkspaceTerraformStateObjectsOnly"
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
+          "s3:PutObject",
+          "s3:DeleteObject"
+        ]
+        Resource = [
+          "arn:aws:s3:::tf-state-hamdan-2026-lab/cs3-workspaces/*",
+          "arn:aws:s3:::tf-state-hamdan-2026-lab/workspaces.tfstate"
+        ]
+      }
+    ]
+  })
 }
 
 resource "aws_iam_instance_profile" "runner_profile" {

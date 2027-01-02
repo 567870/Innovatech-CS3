@@ -68,6 +68,33 @@ While `DEL-14` proved that the HR Portal scales and recovers from pod failures, 
   ```
 - **Conclusion:** Host firewall (`ufw`) is active (default-deny incoming) and Zero-SSH SSM management is verified operational before employee handoff.
 
+### Proof 6: CI/CD Runner Least-Privilege Remediation (`github-runner-role`)
+- **How It Was Originally & Why:** In Phase 1 (`DEL-03`), `github-runner-role` in `IaC/03-security.tf` was initially attached to `arn:aws:iam::aws:policy/AdministratorAccess` (`*:*`) alongside `AmazonSSMManagedInstanceCore` to accelerate early Terraform and multi-service CI/CD prototyping without `AccessDenied` blockers.
+- **Why We Changed It:** Because `GitHub-Self-Hosted-Runner` executes CI/CD workflows (`deploy-portal.yml`, `loadtest-k6.yml`) and Portal-dispatched lifecycle commands (`lifecycle.py`), leaving `AdministratorAccess` meant any compromised runner or script could delete RDS, overwrite core `cs3/terraform.tfstate`, terminate `k3s` nodes, or escalate IAM privileges.
+- **Remediation Implemented (`IaC/03-security.tf`):** Detached `AdministratorAccess` via `terraform apply` and attached inline policy `github-runner-least-privilege`, limiting the runner strictly to `/innovatech/cs3/*` SSM parameters, `ssm:SendCommand` (`AWS-RunShellScript`), read-only `ec2:Describe*`/`elbv2:DescribeLoadBalancers`, `/innovatech/*` IAM user/group actions, `iam:PassRole` for `cs3-workspace-role`, EC2 lifecycle scoped to `Component=workspace`, and S3 Terraform state objects strictly under `cs3-workspaces/*` + `workspaces.tfstate`.
+- **Actual Live Allowed & Denied Results (`2027-01-02` via SSM on `i-052512f39d2e5890d`):**
+  ```text
+  # ALLOWED (CI/CD & Lifecycle continue working)
+  arn:aws:sts::620893829899:assumed-role/github-runner-role/i-052512f39d2e5890d
+  main-alb-1701791123.eu-central-1.elb.amazonaws.com
+  /innovatech/cs3/db_password
+  {"timestamp_utc": "2027-01-02T11:09:38Z", "actor": "lifecycle-bot", "mode": "aws", "dry_run": true, "target_employee": "SYSTEM", "action": "SYNC_RUN_SUMMARY", "details": {"total_changes": 0}}
+
+  # DENIED (Out-of-scope blast radius blocked)
+  $ aws iam list-roles
+  aws: [ERROR]: An error occurred (AccessDenied) when calling the ListRoles operation: ... not authorized to perform: iam:ListRoles
+
+  $ aws s3 cp s3://tf-state-hamdan-2026-lab/cs3/terraform.tfstate /tmp/test.tfstate
+  fatal error: An error occurred (403) when calling the HeadObject operation: Forbidden
+
+  $ aws rds describe-db-instances --region eu-central-1
+  aws: [ERROR]: An error occurred (AccessDenied) when calling the DescribeDBInstances operation: ... not authorized to perform: rds:DescribeDBInstances
+
+  $ aws ec2 terminate-instances --region eu-central-1 --instance-ids i-07e13ad516e13cb34 --dry-run
+  aws: [ERROR]: An error occurred (UnauthorizedOperation) when calling the TerminateInstances operation: ... not authorized to perform: ec2:TerminateInstances on resource: .../instance/i-07e13ad516e13cb34
+  ```
+- **Conclusion:** Blast radius is now tightly contained — the runner still operates Portal workspaces, deployments, and `k6` pipelines normally while being cryptographically blocked from reading core IaC state, touching RDS, modifying IAM roles, or terminating `k3s` cluster nodes.
+
 > **[SCREENSHOT GUIDE — Paste in Section 2]:**
 > - **`SS-14`:** Terminal output showing `kubectl auth can-i` (`yes`/`no`), `curl: (7) Failed to connect ... after 8 ms`, and `HTTP 401` on spoofed header.
 > - **`SS-15`:** AWS Console → EC2 → Security Groups (`cs3-k3s-nodes-sg` and `main-db-sg` inbound rules).
@@ -80,7 +107,7 @@ While `DEL-14` proved that the HR Portal scales and recovers from pod failures, 
 | Risk / Gap | Location | Current Impact | Recommended Remediation (Production) |
 | :--- | :--- | :--- | :--- |
 | **Portal Authentication (Remediated from Header Prototype)** | `Portal/api/app.py`, `Portal/frontend/index.html` | Replaced spoofable `X-Portal-Role` headers with `POST /api/auth/login` + signed `HMAC-SHA256` expiring Bearer tokens (`401` on missing/spoofed headers). *Next production step:* federate login via OIDC/Keycloak SSO. | Federated OIDC/SAML SSO (Keycloak / IAM Identity Center) when SCP allows. |
-| **Over-Privileged CI/CD Runner IAM Role** | `IaC/03-security.tf` (`github-runner-role`) | Attached to `AdministratorAccess`, exceeding least privilege. | Replace `AdministratorAccess` with a scoped policy covering only Terraform state S3, EC2/RDS/VPC/IAM/SSM/ELB actions needed by CI/CD. |
+| **CI/CD Runner IAM Role (Remediated from `AdministratorAccess`)** | `IaC/03-security.tf` (`github-runner-role`) | Previously attached `AdministratorAccess` for Phase 1 prototyping; remediated on `2027-01-02` to `github-runner-least-privilege` and verified live (`AccessDenied` on IAM/RDS/core-state/k3s termination, see Proof 6). | Maintain current scoped inline policy; optionally narrow `ec2:RunInstances` to specific VPC/subnet ARNs in enterprise production. |
 | **HTTP-Only ALB Listener** | `IaC/06-k3s-cluster.tf` | `alb_sg` allows TCP `443`, but `aws_lb_listener` listens on HTTP `:80` only (traffic to ALB is unencrypted). | Provision an ACM TLS certificate and HTTPS `:443` listener with `:80 → :443` redirect. |
 | **Broad Security Group Egress (`0.0.0.0/0`)** | `IaC/03-security.tf` | `alb_sg`, `monitoring_sg`, `runner_sg`, and `k3s_nodes_sg` permit all outbound traffic. | Restrict egress to VPC CIDRs, HTTPS `443` (GHCR/apt/AWS APIs), and DNS `53`. |
 | **Scoped `cs3-k3s-lifecycle-iam` Policy** | `IaC/03-security.tf` | Allows `iam:GetUser` on `user/*` (needed by AWS IAM to check non-existent users) while restricting mutations (`CreateUser`, `DeleteUser`, `AddUserToGroup`) strictly to `/innovatech/*`, plus `ssm:SendCommand` for workspace orchestration. | Further scope `ssm:SendCommand` resource ARN to the specific `GitHub-Self-Hosted-Runner` instance and `AWS-RunShellScript` document in production. |

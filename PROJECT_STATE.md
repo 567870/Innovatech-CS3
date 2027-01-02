@@ -72,7 +72,7 @@ Everything permanent lives outside Terraform destroy scope:
 ## Known Security & Technical Notes (From Read-Only Audit)
 
 - **Portal Authentication (Remediated `REQ-NCA-P3-10`):** `Portal/api/app.py` now enforces signed `HMAC-SHA256` Bearer tokens via `POST /api/auth/login` + password re-entry on `Run Live` (`HTTP 401`/`403` verified live; OIDC/Keycloak documented as production target).
-- **Runner IAM Role (`REQ-NCA-P3-09`):** `github-runner-role` in `IaC/03-security.tf` still attaches `AdministratorAccess` (kept in sync with deployed AWS until explicit `terraform apply` approval).
+- **Runner IAM Role (Remediated `REQ-NCA-P3-09`):** Replaced `AdministratorAccess` on `github-runner-role` in `IaC/03-security.tf` with inline policy `github-runner-least-privilege` (`terraform apply` complete; live allowed + `AccessDenied` proofs verified in `DEL-15` Proof 6).
 - **TLS/HTTPS & CoreDNS HA:** `alb_sg` opens TCP `443` while `aws_lb_listener` serves HTTP `:80`; `k3s` default `coredns` runs `1` replica (SPOF observed during `k3s-Agent-1b` failure test, documented in `DEL-14`/`DEL-19`).
 - **Local Secret Hygiene:** `IaC/terraform.tfvars` is gitignored and untracked; never commit or expose its values.
 
