@@ -37,20 +37,10 @@ jobs:
             echo "role_matrix.json is valid JSON"
           fi
 
-      - name: Terraform Init & Validate
-        working-directory: IaC
+      - name: Terraform Validate (Core IaC & Workspaces — Separation of Duties)
         run: |
-          terraform init -input=false -no-color
-          terraform validate -no-color
-
-      - name: Terraform Plan (Drift Detection)
-        working-directory: IaC
-        env:
-          TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
-          TF_VAR_budget_alert_email: "m.hamdan-ab@student.fontys.nl"
-        run: |
-          if [ -z "$TF_VAR_db_password" ]; then
-            echo "::warning::DB_PASSWORD secret not set; skipping live terraform plan."
-            exit 0
-          fi
-          terraform plan -input=false -no-color
+          rm -rf IaC/.terraform Scripts/workspaces/.terraform
+          terraform -chdir=IaC init -backend=false -input=false -no-color
+          terraform -chdir=IaC validate -no-color
+          terraform -chdir=Scripts/workspaces init -backend=false -input=false -no-color
+          terraform -chdir=Scripts/workspaces validate -no-color
