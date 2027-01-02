@@ -7,12 +7,20 @@
 
 ## 1. Context & Verified System Architecture
 
-This document translates the verified infrastructure (`DEL-01`–`DEL-17`) into actionable procedures for `ino-platform-admins` and `ino-support`, ensuring that any engineer can troubleshoot outages, run lifecycle syncs safely, or rebuild the entire AWS environment from scratch.
+This document translates the verified infrastructure (`DEL-01`–`DEL-17`) into actionable procedures for `ino-platform-engineering` and `ino-support`, ensuring that any engineer can troubleshoot outages, run lifecycle syncs safely, or rebuild the entire AWS environment from scratch.
 
 - **Ingress:** Public `main-alb` (`HTTP:80`) → `k3s` Worker Nodes (`NodePort 30080`) → `hr-frontend` (Nginx `1.27-alpine`, `:8080`, non-root) → `hr-api` (Flask + Gunicorn, `:5000`, non-root `uid 10001`) → RDS MySQL 8.0 (`db.innovatech.internal:3306`, `labdb`).
 - **Lifecycle & Workspaces:** `Scripts/lifecycle.py` reconciles RDS `employees` with AWS IAM Groups (`ino-*`) and Terraform/Ansible Ubuntu 24.04 workspaces (`Scripts/workspaces/`).
 - **Observability:** Promtail DaemonSet → `monitoring.innovatech.internal:3100` (Loki `720h` retention); Prometheus (`Monitoring-Server`) → `k3s-nodes:9100` & `k3s.innovatech.internal:30081/metrics`.
-- **Storage Justification (`REQ-NCA-P3-13`):** Encrypted `gp3` EBS (`20` GB) for OS/container boot IOPS; RDS MySQL (`20` GB) for ACID relational employee records; S3 (`tf-state-hamdan-2026-lab`) for durable Terraform state.
+
+### Storage Justification & Comparative Trade-Off (`REQ-NCA-P3-13`)
+
+| Workload / Data Type | Chosen AWS Storage | Why Selected (Performance, Cost & Data Characteristics) | Alternatives Considered & Rejected |
+| :--- | :--- | :--- | :--- |
+| **EC2 OS, `k3s` Pods & Employee Workspaces** | **Encrypted EBS `gp3` (`20` GB)** | Low-latency block IOPS (`3,000` baseline IOPS included) at lower cost than `gp2`, encrypted at rest, ephemeral/recreatable via IaC. | **Amazon EFS** rejected for OS/root disks due to higher latency and `$0.30/GB-mo` cost vs. `~$0.08/GB-mo` `gp3`. |
+| **HR Employee Records (`employees` table)** | **RDS MySQL 8.0 (`20` GB encrypted `gp3`)** | ACID transactions, strict relational schema shared by HR Portal + `lifecycle.py`, multi-AZ subnet isolation, automated backups outside `k3s` nodes. | **SQLite / container volume** rejected because pod restarts or multi-node scheduling would risk split/lost HR data. |
+| **Terraform State (`IaC` & `workspaces`)** | **Amazon S3 (`tf-state-hamdan-2026-lab`)** | Durable (`99.999999999%`), versioned object storage outside Terraform destroy scope enabling 100% rebuild repeatability. | **Local `.tfstate` files** rejected due to loss risk and CI/CD runner concurrency issues. |
+| **Loki Log Chunks (Lab vs. Production)** | **Local EBS (`720h` compactor in lab)** → **S3 (`production` advice)** | Fits lab budget (`$0` extra S3 request fees) with strict 30-day GDPR deletion (`retention_period: 720h`). For Sendcloud production (`650+` staff), offload chunks to S3 + lifecycle expiry rules for infinite scalability. | **EFS / CloudWatch Logs** rejected for lab cost (`CloudWatch` per-GB ingestion + storage fees exceed self-hosted Loki). |
 
 ---
 

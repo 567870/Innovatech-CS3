@@ -33,6 +33,8 @@ Under `300`-VU stress, `http_req_waiting` accounted for `367.68ms` of the `367.7
    - Increase Gunicorn workers (`-w 2 --threads 4`), raise `hr-api` CPU limit from `300m` to `500m`, and raise `hr-api-hpa` `maxReplicas` from `6` to `10` (with `70%` target CPU utilization for earlier scale-out before saturation).
 3. **Production Observability & Security Hardening (Priority 3):**
    - Deploy Prometheus Agent / Grafana Alloy inside `k3s` to scrape **every** `hr-api` pod individually (instead of round-robin via `NodePort 30081`), move Loki storage from local EBS to KMS-encrypted **S3 with 30-day lifecycle rules**, and place an **OIDC/ALB HTTPS `:443` proxy** in front of the portal.
+4. **Eliminate Single-Replica CoreDNS SPOF Discovered During Node-Loss Testing (Priority 2 — High Availability):**
+   - Live worker-node failure testing (`DEL-14` `TC-07`, stopping `k3s-Agent-1b`) proved that `k3s` defaults to a single `coredns` replica (`1/1`), causing transient `504`/`502` outages when `coredns` resides on the failed node. Scale `coredns` to `>= 2` replicas with cross-AZ `podAntiAffinity` and enable RDS Multi-AZ in production.
 
 ---
 

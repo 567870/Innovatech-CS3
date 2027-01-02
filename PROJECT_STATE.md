@@ -1,6 +1,6 @@
 # Innovatech CS3 — Project State & Handoff
 
-**Last Updated:** 2027-01-01 (Major Update: Signed Token Auth, Clean Corporate UI, Auto-Email, 6 Company Roles)
+**Last Updated:** 2027-01-02 (Live Verification: Post-Auth `k6`, Role-App Isolation, Node/DB Failure, Loki `720h`, `DEL-18` Storage Matrix)
 **AWS Region:** `eu-central-1` (Frankfurt)
 **Local Environment:** macOS (`zsh`) at `~/Projects/Innovatech-CS3`
 **Academic Track:** Fontys HBO-ICT MA-NCA — Associate Degree (AD) | **Flavor A:** Infrastructure Performance Engineer
@@ -71,9 +71,9 @@ Everything permanent lives outside Terraform destroy scope:
 
 ## Known Security & Technical Notes (From Read-Only Audit)
 
-- **Prototype Auth (`REQ-NCA-P3-10`):** `Portal/api/app.py` currently trusts client-supplied `X-Portal-Role` / `X-Portal-Email` headers (no OIDC/JWT validation yet). Must be documented explicitly as an MVP prototype limitation or mitigated.
-- **Runner IAM Role:** `github-runner-role` in `IaC/03-security.tf` currently attaches `AdministratorAccess` (broader than least privilege).
-- **TLS/HTTPS:** `alb_sg` opens TCP `443`, while `aws_lb_listener` in `IaC/06-k3s-cluster.tf` serves HTTP on port `80` only.
+- **Portal Authentication (Remediated `REQ-NCA-P3-10`):** `Portal/api/app.py` now enforces signed `HMAC-SHA256` Bearer tokens via `POST /api/auth/login` + password re-entry on `Run Live` (`HTTP 401`/`403` verified live; OIDC/Keycloak documented as production target).
+- **Runner IAM Role (`REQ-NCA-P3-09`):** `github-runner-role` in `IaC/03-security.tf` still attaches `AdministratorAccess` (kept in sync with deployed AWS until explicit `terraform apply` approval).
+- **TLS/HTTPS & CoreDNS HA:** `alb_sg` opens TCP `443` while `aws_lb_listener` serves HTTP `:80`; `k3s` default `coredns` runs `1` replica (SPOF observed during `k3s-Agent-1b` failure test, documented in `DEL-14`/`DEL-19`).
 - **Local Secret Hygiene:** `IaC/terraform.tfvars` is gitignored and untracked; never commit or expose its values.
 
 ---
