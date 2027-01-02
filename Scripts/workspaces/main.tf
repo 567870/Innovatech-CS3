@@ -60,9 +60,10 @@ resource "aws_instance" "employee_workspace" {
   }
 
   user_data = templatefile("${path.module}/cloud-init.tftpl", {
-    linux_username = local.linux_username
-    employee_role  = var.employee_role
-    ansible_b64    = filebase64("${path.module}/ansible/workspace_baseline.yml")
+    linux_username          = local.linux_username
+    employee_role           = var.employee_role
+    workspace_password_hash = var.workspace_password_hash
+    ansible_b64             = filebase64("${path.module}/ansible/workspace_baseline.yml")
   })
 
   tags = {

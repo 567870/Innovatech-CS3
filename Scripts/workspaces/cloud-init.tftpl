@@ -11,6 +11,10 @@ write_files:
     encoding: b64
     permissions: '0640'
     content: ${ansible_b64}
+  - path: /opt/innovatech/vars.json
+    permissions: '0600'
+    content: |
+      {"linux_username": "${linux_username}", "employee_role": "${employee_role}", "workspace_password_hash": "${workspace_password_hash}"}
 
 runcmd:
-  - [ansible-playbook, /opt/innovatech/workspace_baseline.yml, -c, local, -i, "localhost,", -e, "linux_username=${linux_username} employee_role=${employee_role}"]
+  - [ansible-playbook, /opt/innovatech/workspace_baseline.yml, -c, local, -i, "localhost,", -e, "@/opt/innovatech/vars.json"]

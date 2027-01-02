@@ -417,6 +417,14 @@ class TerraformWorkspaceManager:
         return result.stdout.strip()
 
     def _var_args(self, name: str, email: str, role: str) -> List[str]:
+        rdp_pw = os.environ.get("WORKSPACE_RDP_PASSWORD") or os.environ.get("DB_PASSWORD", "")
+        pw_hash = "!"
+        if rdp_pw:
+            try:
+                import crypt
+                pw_hash = crypt.crypt(rdp_pw, crypt.mksalt(crypt.METHOD_SHA512))
+            except Exception:
+                pw_hash = "!"
         return [
             f"-var=employee_name={name}",
             f"-var=employee_email={email}",
@@ -424,6 +432,7 @@ class TerraformWorkspaceManager:
             f"-var=subnet_id={self.subnet_id}",
             f"-var=workspace_sg_id={self.sg_id}",
             f"-var=workspace_instance_profile={self.instance_profile}",
+            f"-var=workspace_password_hash={pw_hash}",
         ]
 
     def provision(self, name: str, email: str, role: str) -> str:

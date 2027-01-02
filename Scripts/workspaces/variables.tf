@@ -42,3 +42,10 @@ variable "instance_type" {
   type    = string
   default = "t3.small"
 }
+
+variable "workspace_password_hash" {
+  description = "SHA-512 crypt hash for local XFCE/xRDP login via SSM port-forwarding (never plaintext)"
+  type        = string
+  default     = "!"
+  sensitive   = true
+}

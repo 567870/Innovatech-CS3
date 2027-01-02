@@ -13,6 +13,7 @@ from flask import Flask, Response, g, jsonify, request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 import pymysql
+from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
 
@@ -84,6 +85,7 @@ def init_schema() -> None:
                     email VARCHAR(255) NOT NULL UNIQUE,
                     department VARCHAR(100) NOT NULL,
                     role VARCHAR(50) NOT NULL,
+                    password_hash VARCHAR(255) NULL,
                     status VARCHAR(20) NOT NULL DEFAULT 'nieuw',
                     workspace_id VARCHAR(100) NULL,
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -91,17 +93,23 @@ def init_schema() -> None:
                     offboarded_at DATETIME NULL
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
             """)
+            cur.execute("SHOW COLUMNS FROM employees LIKE 'password_hash'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE employees ADD COLUMN password_hash VARCHAR(255) NULL AFTER role")
         conn.commit()
     finally:
         conn.close()
 
 
 def serialize_row(row: dict) -> dict:
-    """Convert MySQL DATETIME objects to ISO-8601 strings for JSON output."""
-    return {
-        k: (v.isoformat() + "Z" if isinstance(v, datetime) else v)
-        for k, v in row.items()
-    }
+    """Convert MySQL DATETIME objects to ISO-8601 strings and strip password hashes."""
+    out = {}
+    for k, v in row.items():
+        if k == "password_hash":
+            out["has_password"] = bool(v)
+            continue
+        out[k] = v.isoformat() + "Z" if isinstance(v, datetime) else v
+    return out
 
 
 def authenticate_request():
@@ -152,14 +160,84 @@ def record_metrics(response):
 
 @app.route("/health", methods=["GET"])
 def health():
+    started = time.perf_counter()
     try:
         conn = get_db_connection()
         with conn.cursor() as cur:
             cur.execute("SELECT 1")
         conn.close()
-        return jsonify({"status": "ok", "database": "connected"}), 200
+        db_ms = round((time.perf_counter() - started) * 1000, 2)
+        return jsonify({
+            "status": "ok",
+            "database": "connected",
+            "db_latency_ms": db_ms,
+            "api_pod": os.environ.get("HOSTNAME", "hr-api"),
+            "auth_mode": "HMAC-SHA256 Bearer",
+            "checked_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }), 200
     except Exception as exc:
         return jsonify({"status": "degraded", "error": str(exc)}), 503
+
+
+@app.route("/api/system/status", methods=["GET"])
+def system_status():
+    """Authenticated live infrastructure breakdown for the System Online details modal."""
+    unauth = authenticate_request()
+    if unauth:
+        return unauth
+
+    started = time.perf_counter()
+    db_ok = False
+    db_ms = None
+    counts = {"total": 0, "active": 0, "archived": 0}
+    try:
+        conn = get_db_connection()
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1")
+            db_ms = round((time.perf_counter() - started) * 1000, 2)
+            db_ok = True
+            if g.identity["role"] in ADMIN_PORTAL_ROLES:
+                cur.execute(
+                    "SELECT COUNT(*) AS total, "
+                    "SUM(CASE WHEN status = 'uit_dienst' THEN 1 ELSE 0 END) AS archived "
+                    "FROM employees"
+                )
+                row = cur.fetchone() or {}
+                total = int(row.get("total") or 0)
+                archived = int(row.get("archived") or 0)
+                counts = {"total": total, "active": total - archived, "archived": archived}
+        conn.close()
+    except Exception:
+        db_ok = False
+
+    runner_state = "unknown"
+    if g.identity["role"] in ADMIN_PORTAL_ROLES:
+        try:
+            import boto3
+            ec2 = boto3.client("ec2", region_name=os.environ.get("AWS_REGION", "eu-central-1"))
+            res = ec2.describe_instances(
+                Filters=[
+                    {"Name": "tag:Name", "Values": ["GitHub-Self-Hosted-Runner"]},
+                    {"Name": "instance-state-name", "Values": ["running", "stopped", "pending"]},
+                ]
+            ).get("Reservations", [])
+            if res and res[0].get("Instances"):
+                inst = res[0]["Instances"][0]
+                runner_state = f"{inst['State']['Name']} ({inst['InstanceId']})"
+            else:
+                runner_state = "not_found"
+        except Exception:
+            runner_state = "unavailable"
+
+    return jsonify({
+        "status": "ok" if db_ok else "degraded",
+        "api_pod": os.environ.get("HOSTNAME", "hr-api"),
+        "database": {"status": "connected" if db_ok else "disconnected", "latency_ms": db_ms},
+        "auth_mode": "HMAC-SHA256 Bearer",
+        "lifecycle_runner": runner_state,
+        "directory_counts": counts if g.identity["role"] in ADMIN_PORTAL_ROLES else None,
+        "checked_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }), 200
 
 
 @app.route("/metrics", methods=["GET"])
@@ -179,25 +257,36 @@ def login():
 
     admin_email = os.environ.get("PORTAL_ADMIN_EMAIL", "hr@innovatech.nl").strip().lower()
     admin_pass = os.environ.get("PORTAL_ADMIN_PASSWORD") or os.environ.get("DB_PASSWORD", "")
-    emp_pass = os.environ.get("PORTAL_EMPLOYEE_PASSWORD") or admin_pass
 
     if email == admin_email and admin_pass and hmac.compare_digest(password, admin_pass):
         role = "hr-admin"
-    elif emp_pass and hmac.compare_digest(password, emp_pass):
+    else:
         conn = get_db_connection()
         try:
             with conn.cursor() as cur:
-                cur.execute("SELECT email FROM employees WHERE email = %s", (email,))
+                cur.execute(
+                    "SELECT email, status, password_hash FROM employees WHERE email = %s",
+                    (email,),
+                )
                 row = cur.fetchone()
         finally:
             conn.close()
         if not row:
             log_audit("AUTH_LOGIN_FAILED", email, {"reason": "unknown_user"})
             return jsonify({"error": "Invalid email or password"}), 401
+        if row["status"] in ("vertrekt", "uit_dienst"):
+            log_audit("AUTH_LOGIN_DENIED_INACTIVE", email, {"status": row["status"]})
+            return jsonify({"error": "Account is offboarded or archived; portal access revoked"}), 403
+        emp_hash = row.get("password_hash") or ""
+        emp_fallback = os.environ.get("PORTAL_EMPLOYEE_PASSWORD", "")
+        valid_emp_pw = (
+            bool(emp_hash and check_password_hash(emp_hash, password))
+            or bool(not emp_hash and emp_fallback and hmac.compare_digest(password, emp_fallback))
+        )
+        if not valid_emp_pw:
+            log_audit("AUTH_LOGIN_FAILED", email, {"reason": "invalid_credentials"})
+            return jsonify({"error": "Invalid email or password"}), 401
         role = "employee"
-    else:
-        log_audit("AUTH_LOGIN_FAILED", email, {"reason": "invalid_credentials"})
-        return jsonify({"error": "Invalid email or password"}), 401
 
     token = _TOKEN_SERIALIZER.dumps({"email": email, "role": role})
     g.identity = {"email": email, "role": role}
@@ -208,6 +297,45 @@ def login():
         "portal_role": role,
         "expires_in": TOKEN_MAX_AGE_SECONDS,
     }), 200
+
+
+@app.route("/api/auth/change-password", methods=["POST"])
+def change_own_password():
+    """Allow an authenticated employee to change their own Portal password."""
+    unauth = authenticate_request()
+    if unauth:
+        return unauth
+    if g.identity["role"] in ADMIN_PORTAL_ROLES:
+        return jsonify({"error": "Admin password is managed via AWS SSM Parameter Store"}), 400
+
+    data = request.get_json(silent=True) or {}
+    current_pw = str(data.get("current_password", ""))
+    new_pw = str(data.get("new_password", ""))
+    if len(new_pw) < 8:
+        return jsonify({"error": "New password must be at least 8 characters"}), 400
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, password_hash, status FROM employees WHERE email = %s",
+                (g.identity["email"],),
+            )
+            row = cur.fetchone()
+            if not row or row["status"] in ("vertrekt", "uit_dienst"):
+                return jsonify({"error": "Account unavailable"}), 403
+            existing_hash = row.get("password_hash") or ""
+            if existing_hash and not check_password_hash(existing_hash, current_pw):
+                return jsonify({"error": "Current password is incorrect"}), 403
+            cur.execute(
+                "UPDATE employees SET password_hash = %s WHERE id = %s",
+                (generate_password_hash(new_pw), row["id"]),
+            )
+        conn.commit()
+        log_audit("AUTH_PASSWORD_CHANGED", g.identity["email"], {"self_service": True})
+        return jsonify({"message": "Password updated successfully"}), 200
+    finally:
+        conn.close()
 
 
 @app.route("/api/employees", methods=["GET"])
@@ -248,25 +376,37 @@ def create_employee():
     email = str(data.get("email", "")).strip().lower()
     department = str(data.get("department", "")).strip()
     role = str(data.get("role", "")).strip().lower()
+    raw_password = str(data.get("password", "")).strip()
 
     if not name or not email or not department or role not in ALLOWED_ROLES:
         return jsonify({
             "error": "Invalid input. Required: first_name & surname (or name), email, department, and valid role.",
             "allowed_roles": sorted(ALLOWED_ROLES),
         }), 400
+    if raw_password and len(raw_password) < 8:
+        return jsonify({"error": "Initial password must be at least 8 characters."}), 400
+
+    initial_password = raw_password or secrets.token_urlsafe(9)
+    pw_hash = generate_password_hash(initial_password)
 
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO employees (name, email, department, role, status) "
-                "VALUES (%s, %s, %s, %s, 'nieuw')",
-                (name, email, department, role),
+                "INSERT INTO employees (name, email, department, role, password_hash, status) "
+                "VALUES (%s, %s, %s, %s, %s, 'nieuw')",
+                (name, email, department, role, pw_hash),
             )
             new_id = cur.lastrowid
         conn.commit()
         log_audit("HR_ONBOARD_REQUEST", email, {"role": role, "department": department})
-        return jsonify({"id": new_id, "name": name, "email": email, "status": "nieuw"}), 201
+        return jsonify({
+            "id": new_id,
+            "name": name,
+            "email": email,
+            "status": "nieuw",
+            "temporary_password": initial_password,
+        }), 201
     except pymysql.err.IntegrityError:
         return jsonify({"error": f"Employee {email} already exists"}), 409
     finally:
@@ -280,26 +420,79 @@ def update_employee(emp_id: int):
         return denied
 
     data = request.get_json(silent=True) or {}
-    role = str(data.get("role", "")).strip().lower()
-    department = str(data.get("department", "")).strip()
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT name, email, role, department, status FROM employees WHERE id = %s", (emp_id,))
+            existing = cur.fetchone()
+            if not existing:
+                return jsonify({"error": "Employee not found"}), 404
 
-    if role not in ALLOWED_ROLES or not department:
-        return jsonify({"error": "Valid department and role are required"}), 400
+            name = str(data.get("name", existing["name"])).strip()
+            email = str(data.get("email", existing["email"])).strip().lower()
+            role = str(data.get("role", existing["role"])).strip().lower()
+            department = str(data.get("department", existing["department"])).strip()
+
+            if not name or not email or "@" not in email or role not in ALLOWED_ROLES or not department:
+                return jsonify({"error": "Valid name, email, department, and role are required"}), 400
+
+            cur.execute(
+                "UPDATE employees SET name = %s, email = %s, role = %s, department = %s WHERE id = %s",
+                (name, email, role, department, emp_id),
+            )
+        conn.commit()
+        log_audit(
+            "HR_EMPLOYEE_UPDATED",
+            email,
+            {
+                "previous_email": existing["email"],
+                "new_name": name,
+                "new_role": role,
+                "department": department,
+            },
+        )
+        return jsonify({
+            "id": emp_id,
+            "name": name,
+            "email": email,
+            "role": role,
+            "department": department,
+        }), 200
+    except pymysql.err.IntegrityError:
+        return jsonify({"error": "Another employee already uses that email address"}), 409
+    finally:
+        conn.close()
+
+
+@app.route("/api/employees/<int:emp_id>/reset-password", methods=["POST"])
+def reset_employee_password(emp_id: int):
+    """Allow HR admin to set or generate a new temporary Portal password for an employee."""
+    denied = require_hr_admin()
+    if denied:
+        return denied
+
+    data = request.get_json(silent=True) or {}
+    raw_password = str(data.get("password", "")).strip()
+    if raw_password and len(raw_password) < 8:
+        return jsonify({"error": "Password must be at least 8 characters"}), 400
+    new_pw = raw_password or secrets.token_urlsafe(9)
 
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT email FROM employees WHERE id = %s", (emp_id,))
+            cur.execute("SELECT email, status FROM employees WHERE id = %s", (emp_id,))
             existing = cur.fetchone()
             if not existing:
                 return jsonify({"error": "Employee not found"}), 404
+            if existing["status"] == "uit_dienst":
+                return jsonify({"error": "Cannot reset password for archived employee"}), 400
             cur.execute(
-                "UPDATE employees SET role = %s, department = %s WHERE id = %s",
-                (role, department, emp_id),
+                "UPDATE employees SET password_hash = %s WHERE id = %s",
+                (generate_password_hash(new_pw), emp_id),
             )
         conn.commit()
-        log_audit("HR_MOVER_UPDATE", existing["email"], {"new_role": role, "department": department})
-        return jsonify({"id": emp_id, "role": role, "department": department}), 200
+        log_audit("HR_PASSWORD_RESET", existing["email"], {"id": emp_id})
+        return jsonify({"id": emp_id, "email": existing["email"], "temporary_password": new_pw}), 200
     finally:
         conn.close()
 

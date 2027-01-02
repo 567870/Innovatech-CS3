@@ -12,8 +12,57 @@
       ansible.builtin.user:
         name: "{{ linux_username }}"
         shell: /bin/bash
+        password: "{{ workspace_password_hash | default('!') }}"
         create_home: true
         state: present
+
+    - name: Ensure 1GB swapfile for responsive desktop apps
+      ansible.builtin.shell: |
+        if [ ! -f /swapfile ]; then
+          fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+          echo '/swapfile none swap sw 0 0' >> /etc/fstab
+        fi
+      args:
+        creates: /swapfile
+
+    - name: Install lightweight XFCE desktop and xRDP (SSM port-forward only, zero inbound SG)
+      ansible.builtin.apt:
+        name:
+          - xfce4
+          - xfce4-terminal
+          - dbus-x11
+          - xrdp
+        state: present
+        update_cache: true
+
+    - name: Add xrdp user to ssl-cert group and configure XFCE session
+      ansible.builtin.user:
+        name: xrdp
+        groups: ssl-cert
+        append: true
+
+    - name: Set employee default X session to XFCE
+      ansible.builtin.copy:
+        dest: "/home/{{ linux_username }}/.xsession"
+        owner: "{{ linux_username }}"
+        group: "{{ linux_username }}"
+        mode: '0644'
+        content: |
+          xfce4-session
+
+    - name: Ensure employee Desktop directory exists
+      ansible.builtin.file:
+        path: "/home/{{ linux_username }}/Desktop"
+        state: directory
+        owner: "{{ linux_username }}"
+        group: "{{ linux_username }}"
+        mode: '0755'
+
+    - name: Enable xRDP service (accessible strictly via SSM localhost:3389 tunnel)
+      ansible.builtin.service:
+        name: xrdp
+        state: started
+        enabled: true
 
     - name: Harden SSH (disable root login and password authentication)
       ansible.builtin.copy:
@@ -177,7 +226,7 @@
         dest: /var/log/innovatech-workspace-provisioned.json
         mode: '0644'
         content: |
-          {"employee": "{{ linux_username }}", "role": "{{ employee_role }}", "baseline": "hardened", "status": "ready"}
+          {"employee": "{{ linux_username }}", "role": "{{ employee_role }}", "baseline": "hardened", "desktop": "xfce4-xrdp-ssm", "status": "ready"}
 
   handlers:
     - name: Restart SSH
