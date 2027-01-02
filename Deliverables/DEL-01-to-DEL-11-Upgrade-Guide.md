@@ -184,7 +184,7 @@
 > **Important:** Every command block below is a **single line** safe for copy-pasting directly into an AWS SSM shell without multi-line buffer issues.
 
 ### 1. `SS-06` (+ Optional `DEL-15` Proof 6) — Runner (`i-052512f39d2e5890d`)
-1. **Connect from local Mac terminal (1 line):**
+1. **Connect from your local terminal (PowerShell or Mac/Linux — 1 line):**
    ```bash
    aws ssm start-session --region eu-central-1 --target i-052512f39d2e5890d
    ```
@@ -202,7 +202,7 @@
 5. Type `exit` to close the session.
 
 ### 2. `SS-10`, `SS-13`, `SS-14` — `k3s-Server` (`i-07e13ad516e13cb34`)
-1. **Connect from local Mac terminal (1 line):**
+1. **Connect from your local terminal (PowerShell or Mac/Linux — 1 line):**
    ```bash
    aws ssm start-session --region eu-central-1 --target i-07e13ad516e13cb34
    ```
@@ -237,20 +237,30 @@
 - **Expected Outcome:** `checks: 100.00%` (including `✓ setup login 200` and `✓ unauthenticated returns 401`), `http_req_failed: 0.00%`, and `http_req_duration p(95) < 500ms` (~`22ms`–`40ms`).
 
 ### 4. `SS-16` — Prometheus Targets & Alert Rules (`Monitoring-Server`: `i-06c35352cc368053c`)
-1. **Run port-forward from local Mac terminal (1 line) and keep open:**
-   ```bash
-   aws ssm start-session --region eu-central-1 --target i-06c35352cc368053c --document-name AWS-StartPortForwardingSession --parameters '{"portNumber":["9090"],"localPortNumber":["9090"]}'
-   ```
-2. Open `http://localhost:9090`:
+1. **Run port-forward from your local terminal (1 line) and keep open:**
+   - **Windows PowerShell:**
+     ```powershell
+     aws ssm start-session --region eu-central-1 --target i-06c35352cc368053c --document-name AWS-StartPortForwardingSession --parameters '{\"portNumber\":[\"9090\"],\"localPortNumber\":[\"9090\"]}'
+     ```
+   - **macOS / Linux (`zsh` / `bash`):**
+     ```bash
+     aws ssm start-session --region eu-central-1 --target i-06c35352cc368053c --document-name AWS-StartPortForwardingSession --parameters '{"portNumber":["9090"],"localPortNumber":["9090"]}'
+     ```
+2. Open `http://localhost:9090` in your browser:
    - Screenshot **Status → Targets** (`all UP`, including `hr-api` on `:30081` and `k3s-nodes`).
    - Screenshot **Alerts** (`K3sNodeDown`, `HighNodeCPU`, `HighAPILatencyP95`, `HighAPIErrorRate`).
 3. Press `Ctrl+C` in terminal when finished.
 
 ### 5. `SS-11` & `SS-17` — Grafana & Loki (`Monitoring-Server`: `i-06c35352cc368053c`)
-1. **Run port-forward from local Mac terminal (1 line) and keep open:**
-   ```bash
-   aws ssm start-session --region eu-central-1 --target i-06c35352cc368053c --document-name AWS-StartPortForwardingSession --parameters '{"portNumber":["3000"],"localPortNumber":["3000"]}'
-   ```
+1. **Run port-forward from your local terminal (1 line) and keep open:**
+   - **Windows PowerShell:**
+     ```powershell
+     aws ssm start-session --region eu-central-1 --target i-06c35352cc368053c --document-name AWS-StartPortForwardingSession --parameters '{\"portNumber\":[\"3000\"],\"localPortNumber\":[\"3000\"]}'
+     ```
+   - **macOS / Linux (`zsh` / `bash`):**
+     ```bash
+     aws ssm start-session --region eu-central-1 --target i-06c35352cc368053c --document-name AWS-StartPortForwardingSession --parameters '{"portNumber":["3000"],"localPortNumber":["3000"]}'
+     ```
 2. Open `http://localhost:3000` (default initial login: `admin` / `admin`):
    - **For `SS-11`:** Go to **Explore** → select **Loki** → run `{namespace="hr-portal", app="hr-api"} | json` → **Expected Outcome:** JSON audit events with `action` and `actor_role` labels (no PII in indexed labels).
    - **For `SS-17`:** Go to **Dashboards → New → Import** → upload `Monitoring/innovatech-cs3-dashboard.json` → **Expected Outcome:** 4 populated panels (`HR API Request Rate`, `HR API Latency p95`, `k3s Nodes CPU Utilization`, `HR Portal Audit & Error Logs`).
