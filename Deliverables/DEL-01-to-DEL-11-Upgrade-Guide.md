@@ -179,83 +179,67 @@
 
 ---
 
-## Step-by-Step Commands & Expected Outcomes (`SS-06` – `SS-17`)
+## Step-by-Step One-Line Commands & Expected Outcomes (`SS-06` – `SS-17`)
+
+> **Important:** Every command block below is a **single line** safe for copy-pasting directly into an AWS SSM shell without multi-line buffer issues.
 
 ### 1. `SS-06` (+ Optional `DEL-15` Proof 6) — Runner (`i-052512f39d2e5890d`)
-1. Connect from local terminal:
+1. **Connect from local Mac terminal (1 line):**
    ```bash
    aws ssm start-session --region eu-central-1 --target i-052512f39d2e5890d
    ```
-2. Run inside the SSM session:
+2. **Run `lifecycle.py --dry-run` inside SSM (1 line):**
    ```bash
-   sudo su - ec2-user
-   cd /opt/innovatech-cs3
-   DB_PASSWORD=$(aws ssm get-parameter --region eu-central-1 --name /innovatech/cs3/db_password --with-decryption --query "Parameter.Value" --output text)
-   DB_HOST=db.innovatech.internal DB_USER=admin DB_NAME=labdb DB_PASSWORD="$DB_PASSWORD" python3 Scripts/lifecycle.py --mode aws --dry-run
-   unset DB_PASSWORD
+   cd /opt/innovatech-cs3 && DB_PASSWORD="$(aws ssm get-parameter --region eu-central-1 --name /innovatech/cs3/db_password --with-decryption --query 'Parameter.Value' --output text)" DB_HOST=db.innovatech.internal DB_USER=admin DB_NAME=labdb python3 Scripts/lifecycle.py --mode aws --dry-run
    ```
-   *(Optional `DEL-15` Proof 6 denied-action screenshot in the same session:)*
+3. **Optional `DEL-15` Proof 6 denied-action check in the same session (1 line):**
    ```bash
-   aws iam list-roles
-   aws rds describe-db-instances --region eu-central-1
-   aws s3 cp s3://tf-state-hamdan-2026-lab/cs3/terraform.tfstate /tmp/test.tfstate
+   aws iam list-roles; aws rds describe-db-instances --region eu-central-1; aws s3 cp s3://tf-state-hamdan-2026-lab/cs3/terraform.tfstate /tmp/test.tfstate
    ```
-3. **Expected Outcome:**
+4. **Expected Outcome:**
    - JSON line(s) containing `"mode": "aws"`, `"dry_run": true`, `"action": "SYNC_RUN_SUMMARY"`.
    - The 3 optional denied checks return `AccessDenied` / `403 Forbidden`.
-4. Type `exit` twice to close the session.
+5. Type `exit` to close the session.
 
 ### 2. `SS-10`, `SS-13`, `SS-14` — `k3s-Server` (`i-07e13ad516e13cb34`)
-1. Connect from local terminal:
+1. **Connect from local Mac terminal (1 line):**
    ```bash
    aws ssm start-session --region eu-central-1 --target i-07e13ad516e13cb34
-   sudo -i
    ```
-2. **Capture `SS-10` (Nodes, Pods, HPA, NetworkPolicies):**
+2. **Capture `SS-10` — Nodes, Pods, HPA, NetworkPolicies (1 line):**
    ```bash
-   kubectl get nodes -o wide
-   kubectl get pods,svc,hpa,networkpolicy -n hr-portal -o wide
+   kubectl get nodes -o wide; echo "---"; kubectl get pods,svc,hpa,networkpolicy -n hr-portal -o wide
    ```
    - **Expected Outcome:** `3` `Ready` nodes (`ip-10-0-10-41`, `ip-10-0-10-171`, `ip-10-0-11-68`), `hr-api` & `hr-frontend` pods `1/1 Running`, `hr-api-hpa` (`2`–`6` pods), and NetworkPolicies (`default-deny-all`, `allow-frontend`, `allow-api`).
-3. **Capture `SS-13` (Pod Self-Healing Test):**
+3. **Capture `SS-13` — Pod Self-Healing Test (1 line):**
    ```bash
-   POD=$(kubectl get pods -n hr-portal -l app=hr-api -o jsonpath='{.items[0].metadata.name}')
-   echo "Deleting: $POD"
-   kubectl delete pod "$POD" -n hr-portal --wait=false
-   curl -s http://127.0.0.1:30080/health && echo ""
-   sleep 20
-   kubectl get pods -n hr-portal -o wide
+   POD=$(kubectl get pods -n hr-portal -l app=hr-api -o jsonpath='{.items[0].metadata.name}') && echo "Deleting: $POD" && kubectl delete pod "$POD" -n hr-portal --wait=false && curl -s http://127.0.0.1:30080/health && echo "" && sleep 20 && kubectl get pods -n hr-portal -o wide
    ```
    - **Expected Outcome:** Immediate `{"database":"connected","status":"ok"}` during termination, followed by a replacement `hr-api-...` pod at `1/1 Running` (`0` restarts) within ~20s.
-4. **Capture `SS-14` (RBAC Denial & NetworkPolicy Lateral-Movement Block):**
+4. **Capture `SS-14` — RBAC Denial & NetworkPolicy Lateral-Movement Block (1 line):**
    ```bash
-   kubectl auth can-i get pods -n dev --as=system:serviceaccount:dev:dev-readonly-user
-   kubectl auth can-i delete pods -n dev --as=system:serviceaccount:dev:dev-readonly-user
-   kubectl auth can-i get secrets -n hr-portal --as=system:serviceaccount:dev:dev-readonly-user
-   kubectl run nettest-dev -n dev --rm -it --restart=Never --image=curlimages/curl -- curl -m 3 -v http://hr-api.hr-portal.svc.cluster.local:5000/health
+   kubectl auth can-i get pods -n dev --as=system:serviceaccount:dev:dev-readonly-user; kubectl auth can-i delete pods -n dev --as=system:serviceaccount:dev:dev-readonly-user; kubectl auth can-i get secrets -n hr-portal --as=system:serviceaccount:dev:dev-readonly-user; kubectl run nettest-dev -n dev --rm -it --restart=Never --image=curlimages/curl -- curl -m 3 -v http://hr-api.hr-portal.svc.cluster.local:5000/health
    ```
    - **Expected Outcome:** First command prints `yes`; next two print `no`; `curl` fails with `curl: (7) Failed to connect to hr-api.hr-portal.svc.cluster.local port 5000 after ... ms: Could not connect to server` (`pod "nettest-dev" deleted`).
-5. Type `exit` twice to close the session.
+5. Type `exit` to close the session.
 
 ### 3. `SS-12` — Post-Auth `k6` Load Test (`i-052512f39d2e5890d` or GitHub Actions)
 - **Via GitHub Actions UI:** **Actions** → `Innovatech CS3 - k6 Performance & Load Test` → **Run workflow** (`baseline`).
 - **Or via SSM on Runner (`i-052512f39d2e5890d`):**
-  ```bash
-  aws ssm start-session --region eu-central-1 --target i-052512f39d2e5890d
-  sudo su - ec2-user
-  cd /opt/innovatech-cs3
-  PORTAL_ADMIN_PASSWORD=$(aws ssm get-parameter --region eu-central-1 --name /innovatech/cs3/db_password --with-decryption --query "Parameter.Value" --output text)
-  TARGET_URL="http://main-alb-1701791123.eu-central-1.elb.amazonaws.com" PORTAL_ADMIN_PASSWORD="$PORTAL_ADMIN_PASSWORD" k6 run Loadtests/baseline.js
-  unset PORTAL_ADMIN_PASSWORD
-  ```
+  1. Connect (1 line):
+     ```bash
+     aws ssm start-session --region eu-central-1 --target i-052512f39d2e5890d
+     ```
+  2. Run `k6` baseline (1 line):
+     ```bash
+     cd /opt/innovatech-cs3 && TARGET_URL="http://main-alb-1701791123.eu-central-1.elb.amazonaws.com" PORTAL_ADMIN_PASSWORD="$(aws ssm get-parameter --region eu-central-1 --name /innovatech/cs3/db_password --with-decryption --query 'Parameter.Value' --output text)" k6 run Loadtests/baseline.js
+     ```
 - **Expected Outcome:** `checks: 100.00%` (including `✓ setup login 200` and `✓ unauthenticated returns 401`), `http_req_failed: 0.00%`, and `http_req_duration p(95) < 500ms` (~`22ms`–`40ms`).
 
 ### 4. `SS-16` — Prometheus Targets & Alert Rules (`Monitoring-Server`: `i-06c35352cc368053c`)
-1. Run port-forward from local terminal and keep open:
+1. **Run port-forward from local Mac terminal (1 line) and keep open:**
    ```bash
-   aws ssm start-session --region eu-central-1 --target i-06c35352cc368053c \
-     --document-name AWS-StartPortForwardingSession \
-     --parameters '{"portNumber":["9090"],"localPortNumber":["9090"]}'
+   aws ssm start-session --region eu-central-1 --target i-06c35352cc368053c --document-name AWS-StartPortForwardingSession --parameters '{"portNumber":["9090"],"localPortNumber":["9090"]}'
    ```
 2. Open `http://localhost:9090`:
    - Screenshot **Status → Targets** (`all UP`, including `hr-api` on `:30081` and `k3s-nodes`).
@@ -263,11 +247,9 @@
 3. Press `Ctrl+C` in terminal when finished.
 
 ### 5. `SS-11` & `SS-17` — Grafana & Loki (`Monitoring-Server`: `i-06c35352cc368053c`)
-1. Run port-forward from local terminal and keep open:
+1. **Run port-forward from local Mac terminal (1 line) and keep open:**
    ```bash
-   aws ssm start-session --region eu-central-1 --target i-06c35352cc368053c \
-     --document-name AWS-StartPortForwardingSession \
-     --parameters '{"portNumber":["3000"],"localPortNumber":["3000"]}'
+   aws ssm start-session --region eu-central-1 --target i-06c35352cc368053c --document-name AWS-StartPortForwardingSession --parameters '{"portNumber":["3000"],"localPortNumber":["3000"]}'
    ```
 2. Open `http://localhost:3000` (default initial login: `admin` / `admin`):
    - **For `SS-11`:** Go to **Explore** → select **Loki** → run `{namespace="hr-portal", app="hr-api"} | json` → **Expected Outcome:** JSON audit events with `action` and `actor_role` labels (no PII in indexed labels).
