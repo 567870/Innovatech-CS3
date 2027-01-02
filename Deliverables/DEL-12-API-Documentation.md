@@ -29,8 +29,9 @@ flowchart LR
 
 | Header / Endpoint | Required For | Behavior |
 | :--- | :--- | :--- |
-| `POST /api/auth/login` | Obtaining a session token | Accepts `{ "email", "password" }`. Returns `{ "token", "email", "portal_role", "expires_in": 28800 }` (`200`) or `401 Unauthorized`. |
-| `Authorization: Bearer <token>` | All `/api/employees*` endpoints | Verified server-side (`401` if missing/expired/invalid). `hr-admin` can list/create/update/offboard; `employee` can only read their own record (`403` on admin write endpoints). |
+| `POST /api/auth/login` | Obtaining a session token | Accepts `{ "email", "password" }`. Verifies HR admin or per-employee PBKDF2/scrypt `password_hash` (blocks `vertrekt`/`uit_dienst` with `403`). Returns `{ "token", "email", "portal_role", "expires_in": 28800 }` (`200`) or `401`. |
+| `POST /api/auth/change-password` | Employee password update | Authenticated `employee` verifies `current_password` and updates their own `password_hash` (`new_password` >= 8 chars). |
+| `Authorization: Bearer <token>` | All `/api/employees*` & `/api/system/status` endpoints | Verified server-side (`401` if missing/expired/invalid). `hr-admin` can list/create/edit/reset-password/offboard; `employee` can only read their own record (`403` on admin write endpoints). |
 
 ---
 
@@ -62,7 +63,11 @@ Verifies Flask API availability and live connectivity to RDS MySQL (`SELECT 1`).
     ```json
     {
       "status": "ok",
-      "database": "connected"
+      "database": "connected",
+      "db_latency_ms": 5.8,
+      "api_pod": "hr-api-5cd8c6bf68-5kmqb",
+      "auth_mode": "HMAC-SHA256 Bearer",
+      "checked_at_utc": "2027-01-02T14:07:51Z"
     }
     ```
   - `503 Service Unavailable`
@@ -72,6 +77,11 @@ Verifies Flask API availability and live connectivity to RDS MySQL (`SELECT 1`).
       "error": "<database error message>"
     }
     ```
+
+### 3.1b Live Infrastructure Status — `GET /api/system/status`
+Powers the clickable **`System Online`** details modal in the Portal header without adding EC2 API overhead to `/health`.
+- **Headers:** `Authorization: Bearer <token>`
+- **Response (`200 OK`):** Returns `api_pod`, `database` (`status`, `latency_ms`), `auth_mode`, `lifecycle_runner` (live EC2 Runner state for `hr-admin`), `directory_counts` (`active`, `archived`, `total`), and `checked_at_utc`.
 
 ---
 
@@ -88,116 +98,97 @@ Exposes Prometheus metrics (`hr_api_requests_total`, `hr_api_request_duration_se
 Returns all employees (for `hr-admin`/`admin`) or only the matching employee record (for `employee`).
 
 - **Headers:**
-  - `X-Portal-Role: hr-admin` (or `admin` or `employee`)
-  - `X-Portal-Email: <email>` (required if role is `employee`)
+- **Headers:** `Authorization: Bearer <token>`
 - **Responses:**
-  - `200 OK`
+  - `200 OK` *(Never returns `password_hash`; returns `"has_password": true|false` instead.)*
     ```json
     [
       {
-        "id": 1,
-        "name": "Daan Bakker",
-        "email": "daan.bakker@innovatech.nl",
+        "id": 7,
+        "name": "Sara Van Dijk",
+        "email": "sara.vandijk@innovatech.nl",
         "department": "Engineering",
-        "role": "developers",
-        "status": "nieuw",
-        "workspace_id": null,
-        "created_at": "2026-12-09T10:15:00Z",
-        "updated_at": "2026-12-09T10:15:00Z",
+        "role": "software-engineer",
+        "has_password": true,
+        "status": "actief",
+        "workspace_id": "i-0c0315d6e82ffa199",
+        "created_at": "2027-01-02T14:07:55Z",
+        "updated_at": "2027-01-02T14:09:03Z",
         "offboarded_at": null
       }
     ]
     ```
-  - `403 Forbidden`
-    ```json
-    {
-      "error": "Forbidden: provide valid X-Portal-Role"
-    }
-    ```
+  - `401 Unauthorized` (`Unauthorized: valid Bearer token required`)
 
 ---
 
 ### 3.4 Onboard Employee (Joiner) — `POST /api/employees`
-Creates a new employee record with `status = 'nieuw'` and emits an `HR_ONBOARD_REQUEST` UTC JSON audit log.
+Creates a new employee record with `status = 'nieuw'`, hashes their optional or auto-generated Portal password (`password_hash`), returns `temporary_password` once in the `201` response, and emits an `HR_ONBOARD_REQUEST` UTC JSON audit log.
 
 - **Headers:** `Authorization: Bearer <hr-admin-token>`, `Content-Type: application/json`
-- **Request Body:** (`first_name` + `surname` or `name`; UI auto-generates `email` as `firstname.surname@innovatech.nl`)
+- **Request Body:** (`first_name` + `surname` or `name`; optional `password` >= 8 chars; UI auto-generates `email` and `department`)
   ```json
   {
-    "first_name": "Emma",
-    "surname": "Visser",
-    "email": "emma.visser@innovatech.nl",
-    "department": "Engineering",
-    "role": "software-engineer"
+    "first_name": "Sara",
+    "surname": "Klaassen",
+    "email": "sara.klaassen@innovatech.nl",
+    "department": "Human Resources",
+    "role": "hr-specialist",
+    "password": ""
   }
   ```
 - **Responses:**
   - `201 Created`
     ```json
     {
-      "id": 5,
-      "email": "emma.visser@innovatech.nl",
-      "status": "nieuw"
+      "id": 7,
+      "name": "Sara Klaassen",
+      "email": "sara.klaassen@innovatech.nl",
+      "status": "nieuw",
+      "temporary_password": "<generated-or-provided-once>"
     }
     ```
-  - `400 Bad Request` — Missing required field or invalid `role`
-    ```json
-    {
-      "error": "Invalid input. Required: name, email, department, and valid role.",
-      "allowed_roles": ["developers", "hr-staff", "platform-admins", "support"]
-    }
-    ```
-  - `403 Forbidden`
-    ```json
-    {
-      "error": "Forbidden: hr-admin or admin role required"
-    }
-    ```
-  - `409 Conflict` — Duplicate email
-    ```json
-    {
-      "error": "Employee emma.visser@innovatech.nl already exists"
-    }
-    ```
+  - `400 Bad Request` — Missing required field, invalid `role`, or password `< 8` characters
+  - `403 Forbidden` (`Forbidden: hr-admin role required`)
+  - `409 Conflict` (`Employee <email> already exists`)
 
 ---
 
-### 3.5 Update Employee Role/Department (Mover) — `PUT /api/employees/<int:emp_id>`
-Updates `role` and `department` for an existing employee and emits an `HR_MOVER_UPDATE` UTC JSON audit log.
+### 3.5 Update Employee Profile, Role & Department — `PUT /api/employees/<int:emp_id>`
+Updates `name`, `email`, `role`, and `department` for an existing employee (used by the UI `Options ▾ → Edit Details` modal) and emits an `HR_EMPLOYEE_UPDATED` UTC JSON audit log.
 
-- **Headers:** `X-Portal-Role: hr-admin` (or `admin`), `Content-Type: application/json`
+- **Headers:** `Authorization: Bearer <hr-admin-token>`, `Content-Type: application/json`
 - **Request Body:**
   ```json
   {
-    "role": "platform-admins",
-    "department": "IT Operations"
+    "name": "Sara Van Dijk",
+    "email": "sara.vandijk@innovatech.nl",
+    "role": "software-engineer",
+    "department": "Engineering"
   }
   ```
 - **Responses:**
   - `200 OK`
-    ```json
-    {
-      "id": 5,
-      "role": "platform-admins",
-      "department": "IT Operations"
-    }
-    ```
-  - `400 Bad Request` (`Valid department and role are required`)
-  - `403 Forbidden` (`Forbidden: hr-admin or admin role required`)
+  - `400 Bad Request` (`Valid name, email, department, and role are required`)
+  - `403 Forbidden` (`Forbidden: hr-admin role required`)
   - `404 Not Found` (`Employee not found`)
+  - `409 Conflict` (`Another employee already uses that email address`)
+
+### 3.5b Reset Employee Portal Password — `POST /api/employees/<int:emp_id>/reset-password`
+Allows `hr-admin` to set or auto-generate a new temporary Portal password for an active/onboarding employee (`HR_PASSWORD_RESET` audit event; blocked for `uit_dienst` archived employees).
 
 ---
 
 ### 3.6 Offboard Employee (Leaver) — `POST /api/employees/<int:emp_id>/offboard`
-Transitions an employee's `status` to `'vertrekt'` for downstream revocation by `Scripts/lifecycle.py` and emits an `HR_OFFBOARD_REQUEST` UTC JSON audit log.
+Transitions an employee's `status` to `'vertrekt'` for downstream revocation by `Scripts/lifecycle.py`, immediately blocks further Portal sign-ins, and emits an `HR_OFFBOARD_REQUEST` UTC JSON audit log.
 
-- **Headers:** `X-Portal-Role: hr-admin` (or `admin`)
+- **Headers:** `Authorization: Bearer <hr-admin-token>`
 - **Responses:**
   - `200 OK`
     ```json
     {
-      "id": 5,
-      "email": "emma.visser@innovatech.nl",
+      "id": 7,
+      "email": "sara.vandijk@innovatech.nl",
       "status": "vertrekt"
     }
     ```
@@ -230,15 +221,15 @@ Every mutating endpoint writes a single-line JSON log to `stdout`:
 
 ```json
 {
-  "timestamp_utc": "2026-12-09T12:00:00Z",
+  "timestamp_utc": "2027-01-02T14:07:55Z",
   "component": "hr-portal-api",
   "actor_role": "hr-admin",
   "actor_email": "hr@innovatech.nl",
   "action": "HR_ONBOARD_REQUEST",
-  "target_employee": "emma.visser@innovatech.nl",
+  "target_employee": "sara.klaassen@innovatech.nl",
   "details": {
-    "role": "developers",
-    "department": "Engineering"
+    "role": "hr-specialist",
+    "department": "Human Resources"
   }
 }
 ```

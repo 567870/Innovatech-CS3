@@ -95,6 +95,15 @@ flowchart LR
   - Loki retention active: `retention_enabled: true`, `delete_request_store: filesystem`, `retention_period: 720h`.
   - Indexed labels (`["action","actor_role","app","container","filename","namespace","pod","stream"]`): zero employee PII (`email`/`name`) indexed.
 
+### TC-09: Per-Employee Portal Auth, Archive Isolation, Profile Edit & XFCE4/xRDP Workspace (`2027-01-02`)
+- **Method:** Rolled out upgraded `hr-api` + `hr-frontend` onto `k3s` (`build-portal-images.yml` `47a92f5`), tested `/health`, `/api/system/status`, archived employee login block, employee creation with auto-generated password, `PUT` edit (Name + Email + Role), employee self-service sign-in & password change, and `Run Live` provisioning of an **XFCE4 + xRDP** Ubuntu 24.04 workspace (`ws-sara-vandijk`, `i-0c0315d6e82ffa199`).
+- **Actual Result:** **PASSED**
+  - `GET /health`: `{"status":"ok","database":"connected","db_latency_ms":5.8,"api_pod":"hr-api-5cd8c6bf68-5kmqb","auth_mode":"HMAC-SHA256 Bearer"}`.
+  - `GET /api/system/status`: reported `directory_counts: {"active": 0, "archived": 6, "total": 6}` and `lifecycle_runner: "running (i-052512f39d2e5890d)"`.
+  - Archived login block (`daan.bakker@innovatech.nl`): **`HTTP 403`** (`{"error":"Account is offboarded or archived; portal access revoked"}`).
+  - Employee lifecycle UI/API: created `Sara Klaassen` (returned unique `temporary_password`), updated Name/Email/Role to `Sara Van Dijk` (`sara.vandijk@innovatech.nl`, `software-engineer`), signed in as `employee` (saw own record only), updated password via `POST /api/auth/change-password`, and re-authenticated with new password.
+  - **Live XFCE4 + xRDP Desktop (`i-0c0315d6e82ffa199` via SSM):** marker `{"employee": "sara-vandijk", "role": "software-engineer", "baseline": "hardened", "desktop": "xfce4-xrdp-ssm", "status": "ready"}`, `xrdp` = `active` (`LISTEN *:3389`), `.xsession` = `xfce4-session`, `ufw` = `Status: active`, `sshd` hardened (`permitrootlogin no`, `passwordauthentication no`), and `git`, `docker`, `code`, `xfce4-session`, `xfce4-terminal` verified installed.
+
 ---
 
 ## 3. Remaining Test Scope (Optional / Future Production)

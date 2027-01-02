@@ -56,7 +56,13 @@ While `DEL-14` proved that the HR Portal scales and recovers from pod failures, 
   ```text
   HTTP 403 {"error":"Forbidden: valid password confirmation required for live run"}
   ```
-- **Note:** Prior to the Bearer-token upgrade, `2,158` unauthenticated requests in the initial `k6` baseline also returned `100%` `HTTP 403`.
+- **Test 4c (Per-Employee Password Isolation & Offboarded Account Revocation):** Attempted login as archived employee `daan.bakker@innovatech.nl` (`uit_dienst`), and created/authenticated active employee `sara.vandijk@innovatech.nl` with her own PBKDF2/scrypt `password_hash` (never exposed in JSON responses).
+- **Actual Output:**
+  ```text
+  Archived login -> HTTP 403 {"error":"Account is offboarded or archived; portal access revoked"}
+  Active employee -> 200 OK {"portal_role":"employee"} (read-only own record; self-service password change verified)
+  ```
+- **Zero-Inbound Desktop Access (`xrdp` over SSM):** Workspaces run `xfce4` + `xrdp` (`3389`) strictly behind `ufw default deny incoming` and Zero-Inbound `cs3-workspaces-sg`; RDP connections are permitted **only** over an authenticated AWS SSM port-forward tunnel (`localhost:3389`).
 
 ### Proof 5: Live Endpoint Security Baseline Verification (`ws-baba-ghanoush`)
 - **Test:** Executed `ufw status`, `snap.amazon-ssm-agent` service check, and provisioning marker audit via AWS SSM on newly provisioned workspace `i-00b5f32b7c4577fe1` (`ws-baba-ghanoush`).

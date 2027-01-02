@@ -1,6 +1,6 @@
 # Innovatech CS3 — Project State & Handoff
 
-**Last Updated:** 2027-01-02 (Live Verification: Post-Auth `k6`, Role-App Isolation, Node/DB Failure, Loki `720h`, `DEL-18` Storage Matrix)
+**Last Updated:** 2027-01-02 (Portal v2 UX/Auth + XFCE4/xRDP Desktop Workspaces + Least-Privilege Runner Verified Live)
 **AWS Region:** `eu-central-1` (Frankfurt)
 **Local Environment:** macOS (`zsh`) at `~/Projects/Innovatech-CS3`
 **Academic Track:** Fontys HBO-ICT MA-NCA — Associate Degree (AD) | **Flavor A:** Infrastructure Performance Engineer
