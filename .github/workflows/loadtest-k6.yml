@@ -67,7 +67,7 @@ jobs:
       - name: Run k6 (${{ github.event.inputs.test_type }})
         run: |
           mkdir -p loadtest-results
-          PORTAL_ADMIN_PASSWORD=$(aws ssm get-parameter --region eu-central-1 --name /innovatech/cs3/db_password --with-decryption --query "Parameter.Value" --output text)
+          PORTAL_ADMIN_PASSWORD=$(aws ssm get-parameter --region eu-central-1 --name /innovatech/cs3/portal_admin_password --with-decryption --query "Parameter.Value" --output text 2>/dev/null || aws ssm get-parameter --region eu-central-1 --name /innovatech/cs3/db_password --with-decryption --query "Parameter.Value" --output text)
           export TARGET_URL="${{ steps.target.outputs.url }}"
           export PORTAL_ADMIN_PASSWORD
           k6 run \
