@@ -30,11 +30,11 @@ During the `DEL-14` load tests and `DEL-15` security checks, we relied on live t
 
 ## 3. Grafana Dashboard Configuration
 
-The exportable Grafana dashboard JSON is committed at `Monitoring/innovatech-cs3-dashboard.json` (`uid: innovatech-cs3-overview`) and is **auto-provisioned via Terraform cloud-init (`IaC/07-monitoring.tf` + `IaC/monitoring_setup.sh`)** into `/etc/grafana/provisioning/dashboards/dashboards.yaml` and `/var/lib/grafana/dashboards/innovatech-cs3-dashboard.json`, so every full `destroy` + `apply` rebuild loads all 4 panels and Prometheus/Loki queries automatically without manual import:
-1. **HR API Request Rate (req/s)** by HTTP status (`Prometheus`)
-2. **HR API Latency p95 (seconds)** (`Prometheus`)
-3. **k3s Nodes CPU Utilization (%)** (`Prometheus`)
-4. **HR Portal Audit & Error Logs** (`Loki`, `{namespace="hr-portal", app="hr-api"} | json`)
+The exportable Grafana dashboard JSON is committed at `Monitoring/innovatech-cs3-dashboard.json` (`uid: innovatech-cs3-overview`) and is **auto-provisioned via Terraform cloud-init (`IaC/07-monitoring.tf` + `IaC/monitoring_setup.sh`)** into `/etc/grafana/provisioning/dashboards/dashboards.yaml` and `/var/lib/grafana/dashboards/innovatech-cs3-dashboard.json`, so every full `destroy` + `apply` rebuild loads all panels and Prometheus/Loki queries automatically without manual import. The dashboard is organized into an executive 4-row layout with units and SLA threshold lines:
+- **Row 1 — Instant Health & SLA Stat Cards:** `k3s Nodes Ready` (`3/3`), `HR API Throughput` (`req/s`), `HR API p95 Latency` (color-coded against `< 500ms` SLA), and `5xx Error Rate` (color-coded against `< 1%`).
+- **Row 2 — Application Performance Graphs:** `HR API Request Rate by HTTP Status` and `HR API p95 Latency vs. 500ms SLA` (with red SLA line + `last`/`mean`/`max` table legend).
+- **Row 3 — Cluster Resource Graphs (`0–100%`):** `k3s Nodes CPU Utilization (%)` (with `80%` alert threshold line) and `k3s Nodes Memory Utilization (%)`.
+- **Row 4 — GDPR Audit Trail:** `HR Portal Audit & Security Logs` (`Loki`, `{namespace="hr-portal", app="hr-api"} | json | action != ""`, filtering out gunicorn startup noise).
 
 > **[SCREENSHOT GUIDE — Paste in Sections 2 & 3]:**
 > - **`SS-11`:** Grafana → Explore → Loki showing parsed JSON audit logs (`action`, `actor_role` labels; no PII in labels).
