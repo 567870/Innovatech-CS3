@@ -117,28 +117,65 @@
 
 ## Master Live Screenshot Checklist (`DEL-01` – `DEL-19`) — Capture Before `terraform destroy`
 
-> **Tip:** Take these screenshots while your AWS environment is running, then paste them into the matching `DEL` document (Google Docs / Word / Markdown).
+> **Region Rule:** Make sure the AWS Console top-right region is set to **Europe (Frankfurt) `eu-central-1`** before taking `SS-01`–`SS-07` and `SS-15` (IAM & Route 53 & Billing are Global).  
+> **Tip:** Save screenshots as `Deliverables/Screenshots/SS-01.png` ... `SS-18.png` so they can be pasted or embedded cleanly into the matching `DEL` documents.
 
-| Screenshot ID | Target DEL(s) | Where to Capture (Exact Screen / Command) | What It Proves |
+| Screenshot ID | Target DEL(s) | Exact Screen / Command | What Must Be Clearly Visible in the Screenshot |
 | :--- | :--- | :--- | :--- |
-| **SS-01** | `DEL-02`, `DEL-03` | **AWS Console → VPC → Subnets & Route Tables** (filter `VPC` `10.0.0.0/16`) | 4 isolated subnet tiers (`public_1a/1b`, `private_web_1a/1b`, `private_mgmt`, `private_db_1a/1b`) + IGW/NAT routing. |
-| **SS-02** | `DEL-03`, `DEL-10` | **AWS Console → EC2 → Instances** (filter `Project=CS3-Innovatech`) | Running Multi-AZ `k3s` cluster (`k3s-Server`, `k3s-Agent-1a`, `k3s-Agent-1b`), `Monitoring-Server`, and `GitHub-Self-Hosted-Runner` (private IPs only, no SSH). |
-| **SS-03** | `DEL-03`, `DEL-18` | **AWS Console → RDS → Databases → `main-mysql-db`** (Connectivity & Security + Configuration tabs) | Private RDS MySQL 8.0 (`publicly_accessible: No`, `db.t3.micro`, `20` GB encrypted) in `private_db` subnets. |
-| **SS-04** | `DEL-03`, `DEL-12` | **AWS Console → Route 53 → Hosted Zones → `innovatech.internal`** | Private DNS records (`db`, `monitoring`, `runner`, `k3s`) eliminating hardcoded IPs. |
-| **SS-05** | `DEL-04`, `DEL-07` | **AWS Console → IAM → User Groups** (`ino-all-employees`, `ino-engineering`, `ino-platform-engineering`, `ino-hr`, `ino-support`, `ino-finance`, `ino-security`) + `github-runner-least-privilege` & `cs3-k3s-read-db-password` | Group-based RBAC (no inline user policies) and least-privilege IAM policies. |
-| **SS-06** | `DEL-05` | **Terminal (SSM on Runner `i-052512f39d2e5890d`):** `python3 Scripts/lifecycle.py --mode aws --dry-run` + `Proof 6` allowed/denied checks | Idempotent Joiner/Mover/Leaver execution, UTC JSON audit trail, and least-privilege runner enforcement. |
-| **SS-07** | `DEL-06`, `DEL-15` | **AWS Console → Systems Manager → Fleet Manager / State Manager** (`Innovatech-Automated-MultiNode-OS-Patching`) | Zero-SSH fleet management and scheduled Sunday `03:00 UTC` OS security patching across `PatchGroup=Innovatech-Fleet`. |
-| **SS-08** | `DEL-09`, `DEL-12` | **Browser:** `http://main-alb-1701791123.eu-central-1.elb.amazonaws.com` (HR Portal UI showing green `DB Connected` badge + employee table) & `/health` JSON | Live 3-tier HR Self-Service Portal working end-to-end through `main-alb`. |
-| **SS-09** | `DEL-09`, `DEL-10` | **GitHub Repo → Actions** (`Build & Push HR Portal Images` + `Deploy HR Portal to k3s` green runs) | Automated GHCR image builds (`amd64`) and repeatable SSM-based `k3s` CD pipeline. |
-| **SS-10** | `DEL-10`, `DEL-14` | **SSM Terminal on `k3s-Server` (`i-07e13ad516e13cb34`):** `kubectl get pods,svc,hpa,networkpolicy -n hr-portal -o wide` | Multi-AZ pod distribution, NodePorts `30080` & `30081`, HPA (`2-6` pods), and NetworkPolicies active. |
-| **SS-11** | `DEL-11`, `DEL-16` | **Grafana (`http://localhost:3000` via SSM port-forward to `Monitoring-Server`):** Explore → Loki `{namespace="hr-portal", app="hr-api"} | json` | Live JSON audit logs shipped by Promtail with `action` and `actor_role` labels (no PII in labels). |
-| **SS-12** | `DEL-13`, `DEL-14` | **Terminal / GitHub Actions (`loadtest-k6.yml`):** `k6 run Loadtests/baseline.js` & `stress.js` summary output + `kubectl get hpa -n hr-portal` | Post-auth Baseline pass (`p(95)=36.65ms`, `0.00%` err) and Stress breaking point (`p(95)=1.47s`, HPA scaled `6/6` @ `137%` CPU). |
-| **SS-13** | `DEL-14` | **SSM Terminal on `k3s-Server`:** `kubectl delete pod <hr-api-pod> -n hr-portal` + `curl /health` + `kubectl get pods -n hr-portal` | Design-for-Failure proof: zero downtime during pod termination and `18s` self-healing. |
-| **SS-14** | `DEL-15` | **SSM Terminal on `k3s-Server`:** `kubectl auth can-i ... --as=system:serviceaccount:dev:dev-readonly-user` + `kubectl run nettest-dev ... curl http://hr-api.hr-portal.svc.cluster.local:5000/health` | Exact command + real error (`Failed to connect ... after 8 ms`) proving `NetworkPolicy` blocks lateral movement + RBAC denial. |
-| **SS-15** | `DEL-15` | **AWS Console → EC2 → Security Groups** (`cs3-k3s-nodes-sg` & `main-db-sg` Inbound Rules) | Least-privilege SG chaining (`alb_sg` → `30080`, `monitoring_sg` → `30081` & `9100`, `k3s_nodes_sg` → `3306`). |
-| **SS-16** | `DEL-16` | **Prometheus (`http://localhost:9090` via SSM port-forward):** Status → Targets (`all up`, including `hr-api`) + Alerts (`4` rules) | Live `hr-api` scraping on `:30081` and all 4 platform/API alert rules active. |
-| **SS-17** | `DEL-16`, `DEL-19` | **Grafana (`http://localhost:3000` via SSM port-forward):** Imported `Monitoring/innovatech-cs3-dashboard.json` showing request rate, `p(95)` latency, node CPU, and Loki logs | Unified single-pane observability dashboard during/after load tests. |
-| **SS-18** | `DEL-17` | **AWS Console → Billing & Cost Management → Cost Explorer** (last 30 days grouped by Service) + **AWS Budgets (`cs3-innovatech-monthly-budget`)** | Real 30-day spend (`$57.80`: RDS `$27.81`, EC2 `$24.42`) and `$25/mo` budget alert configuration. |
+| **SS-01** | `DEL-02`, `DEL-03` | **AWS Console (`eu-central-1`) → VPC → Subnets & Route Tables** | `Main-VPC` (`10.0.0.0/16`), all 7 subnets (`Public-1a/1b`, `Private-App-1a/1b`, `Private-Mgmt-1a`, `Private-DB-1a/1b`), and the 3 route tables (`Public-Route-Table` → `igw`, `Private-Route-Table` → `nat`, `Isolated-DB-Route-Table` → `local` only). |
+| **SS-02** | `DEL-03`, `DEL-10` | **AWS Console (`eu-central-1`) → EC2 → Instances** | All 5 running instances (`k3s-Server`, `k3s-Agent-1a`, `k3s-Agent-1b`, `Monitoring-Server`, `GitHub-Self-Hosted-Runner`) with **Private IPv4** filled, **Public IPv4 = `-`**, and **Key name = `-`** (Zero-SSH). |
+| **SS-03** | `DEL-03`, `DEL-18` | **AWS Console (`eu-central-1`) → RDS → Databases → `main-mysql-db`** | **Connectivity & security** tab (`Publicly accessible: No`, `Endpoint: db.../main-mysql-db...`, `Port: 3306`, `main-db-sg`) + **Configuration** tab (`MySQL 8.0`, `db.t3.micro`, `20 GiB`, `Encrypted: Yes`). |
+| **SS-04** | `DEL-03`, `DEL-12` | **AWS Console (Global) → Route 53 → Hosted zones → `innovatech.internal`** | Type = `Private hosted zone` associated with `Main-VPC`, listing `A` records: `db`, `monitoring`, `runner`, and `k3s` `.innovatech.internal`. |
+| **SS-05** | `DEL-04`, `DEL-07` | **AWS Console (Global) → IAM → User groups & Roles** | 1) **User groups** list showing all 7 groups (`ino-all-employees`, `ino-engineering`, `ino-platform-engineering`, `ino-hr`, `ino-support`, `ino-finance`, `ino-security`); 2) **Roles → `github-runner-role`** showing `github-runner-least-privilege` (**no** `AdministratorAccess`); 3) **Roles → `cs3-k3s-node-role`** showing `cs3-k3s-read-db-password`. |
+| **SS-06** | `DEL-05`, `DEL-15` | **SSM Terminal on `GitHub-Self-Hosted-Runner` (`i-052512f39d2e5890d`)** | `python3 Scripts/lifecycle.py --mode aws --dry-run` (`SYNC_RUN_SUMMARY`) + denied checks (`AccessDenied` / `403 Forbidden`) proving Runner least privilege. |
+| **SS-07** | `DEL-06`, `DEL-15` | **AWS Console (`eu-central-1`) → Systems Manager → Fleet Manager & State Manager** | **Fleet Manager → Managed nodes** (5 nodes `Online` with SSM Ping status) + **State Manager → `Innovatech-Automated-MultiNode-OS-Patching`** (`Success` status, `PatchGroup=Innovatech-Fleet`). |
+| **SS-08** | `DEL-09`, `DEL-12`, `DEL-14`, `DEL-18` | **Browser:** `http://main-alb-1701791123.eu-central-1.elb.amazonaws.com` | Logged-in HR Portal UI showing `Online` / `DB Connected` badge, employee table, auto-email/department form, prominent `Dry Run` button, and side `Run Live` button. |
+| **SS-09** | `DEL-09`, `DEL-10` | **GitHub Repo → Actions tab** | Green workflow runs for `Build & Push HR Portal Images` and `Deploy HR Portal to k3s`. |
+| **SS-10** | `DEL-10`, `DEL-14`, `DEL-18` | **SSM Terminal on `k3s-Server` (`i-07e13ad516e13cb34`)** | `kubectl get nodes -o wide` (3 `Ready` nodes) + `kubectl get pods,svc,hpa,networkpolicy -n hr-portal -o wide`. |
+| **SS-11** | `DEL-11`, `DEL-16` | **Grafana (`http://localhost:3000` via SSM port-forward)** | **Explore → Loki** query `{namespace="hr-portal", app="hr-api"} | json` showing parsed JSON audit logs (`action`, `actor_role` labels, no PII in labels). |
+| **SS-12** | `DEL-13`, `DEL-14`, `DEL-19` | **SSM Terminal (`k6`) / GitHub Actions (`loadtest-k6.yml`)** | Post-auth `baseline.js` summary (`checks: 100%`, `p(95) < 500ms`, `0.00%` failed) & `stress.js` summary (`300` VUs, `p(95)=1.47s`, HPA `6/6`). |
+| **SS-13** | `DEL-14` | **SSM Terminal on `k3s-Server`** | `kubectl delete pod`, immediate `{"database":"connected","status":"ok"}` response, and replacement `hr-api` pod `1/1 Running`. |
+| **SS-14** | `DEL-15` | **SSM Terminal on `k3s-Server`** | `kubectl auth can-i` (`yes` in `dev`, `no` on delete/secrets) + `kubectl run nettest-dev` `curl` error (`Failed to connect ... port 5000`). |
+| **SS-15** | `DEL-15` | **AWS Console (`eu-central-1`) → EC2 → Security Groups** | **Inbound rules** tab for `cs3-k3s-nodes-sg` (only `main-alb-sg` `:30080`, `main-monitoring-sg` `:30081/:9100`, `main-runner-sg` `:6443`) and `main-db-sg` (only `3306` from `cs3-k3s-nodes-sg` & `main-runner-sg`). |
+| **SS-16** | `DEL-16` | **Prometheus (`http://localhost:9090` via SSM port-forward)** | **Status → Targets** (all 4 jobs `UP`, including `hr-api`) + **Alerts** page (4 active alert rules). |
+| **SS-17** | `DEL-16`, `DEL-19` | **Grafana (`http://localhost:3000` via SSM port-forward)** | Imported `Monitoring/innovatech-cs3-dashboard.json` showing all 4 populated panels. |
+| **SS-18** | `DEL-17` | **AWS Console (Global) → Billing and Cost Management** | 1) **Cost Explorer** (Last 30 days, Group by: `Service`, showing RDS + EC2 + VPC/Other); 2) **Budgets → `cs3-innovatech-monthly-budget`** (`$25.00` limit, 80% alert). |
+
+---
+
+## Step-by-Step AWS Console & Browser Screenshots (`SS-01` – `SS-05`, `SS-07` – `SS-09`, `SS-15`, `SS-18`)
+
+- **SS-01 (VPC Subnets & Routes):**
+  1. AWS Console (`eu-central-1`) → search **`VPC`** → **Subnets** → filter by `Main-VPC` (`10.0.0.0/16`). Capture screenshot showing all 7 subnets + CIDR blocks + AZs (`1a`/`1b`).
+  2. Click **Route tables** → select **`Isolated-DB-Route-Table`** → open **Routes** tab (shows `10.0.0.0/16 -> local` only) and **Private-Route-Table** (shows `0.0.0.0/0 -> nat-...`). Capture screenshot.
+- **SS-02 (EC2 Instances — Zero Public IPs / Zero SSH Keys):**
+  1. AWS Console (`eu-central-1`) → **`EC2`** → **Instances**.
+  2. Ensure columns **Name**, **Instance state**, **Instance type**, **Availability Zone**, **Public IPv4 address**, **Private IPv4 address**, and **Key name** are visible.
+  3. Filter `Instance state = running` → capture all 5 instances (`k3s-Server`, `k3s-Agent-1a`, `k3s-Agent-1b`, `Monitoring-Server`, `GitHub-Self-Hosted-Runner`).
+- **SS-03 (Private Encrypted RDS):**
+  1. AWS Console (`eu-central-1`) → **`RDS`** → **Databases** → click **`main-mysql-db`**.
+  2. Screenshot **Connectivity & security** tab (`Publicly accessible: No`, `main-db-sg`, `3306`) and **Configuration** tab (`MySQL 8.0`, `db.t3.micro`, `20 GiB`, `Storage encrypted: Yes`).
+- **SS-04 (Private DNS):**
+  1. AWS Console → **`Route 53`** → **Hosted zones** → click **`innovatech.internal`**.
+  2. Capture the **Records** table clearly showing `db`, `monitoring`, `runner`, and `k3s` `.innovatech.internal` pointing to private `10.0.x.x` IPs.
+- **SS-05 (IAM RBAC Groups & Scoped Roles):**
+  1. AWS Console → **`IAM`** → **User groups** → screenshot the 7 `ino-*` groups (`/innovatech/`).
+  2. Click **Roles** → **`github-runner-role`** → **Permissions** tab → screenshot showing `github-runner-least-privilege` + `AmazonSSMManagedInstanceCore` (and **no** `AdministratorAccess`).
+  3. Click **Roles** → **`cs3-k3s-node-role`** → **Permissions** tab → screenshot showing `cs3-k3s-read-db-password` and `cs3-k3s-lifecycle-iam`.
+- **SS-07 (SSM Zero-SSH Fleet & Weekly OS Patching):**
+  1. AWS Console (`eu-central-1`) → **`Systems Manager`** → **Fleet Manager** → screenshot the 5 `Online` managed nodes.
+  2. Left menu → **State Manager** → click **`Innovatech-Automated-MultiNode-OS-Patching`** → screenshot showing `Success` status and schedule (`Sunday 03:00 UTC`).
+- **SS-08 (Live HR Portal UI):**
+  1. Browser → open `http://main-alb-1701791123.eu-central-1.elb.amazonaws.com` → sign in as `hr@innovatech.nl`.
+  2. Click **`Dry Run`** once so the preview output shows, then screenshot the full page (role dropdown, auto-email/dept, `Dry Run` + `Run Live` buttons, `DB Connected` badge, and employee list).
+- **SS-09 (GitHub Actions CI/CD):**
+  1. Browser → GitHub repo `567870/Innovatech-CS3` → **Actions** tab → screenshot green runs of `Build & Push HR Portal Images` and `Deploy HR Portal to k3s`.
+- **SS-15 (Security Groups Inbound Rules):**
+  1. AWS Console (`eu-central-1`) → **`EC2`** → **Security Groups** → click **`cs3-k3s-nodes-sg`** → **Inbound rules** tab → screenshot (`30080` from `main-alb-sg`, `30081`/`9100` from `main-monitoring-sg`, `6443` from `main-runner-sg`/self, **no SSH `22`**).
+  2. Go back → click **`main-db-sg`** → **Inbound rules** tab → screenshot (`3306` strictly from `cs3-k3s-nodes-sg` and `main-runner-sg`).
+- **SS-18 (Cost Explorer & Budget):**
+  1. AWS Console → **`Billing and Cost Management`** → **Cost Explorer** → set Date Range = **Last 30 days** (or current billing period) and **Group by = Service** → screenshot chart & service breakdown table.
+  2. Left menu → **Budgets** → click **`cs3-innovatech-monthly-budget`** → screenshot threshold (`$25.00`) and 80% alert status.
 
 ---
 
