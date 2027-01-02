@@ -125,17 +125,114 @@
 | **SS-02** | `DEL-03`, `DEL-10` | **AWS Console → EC2 → Instances** (filter `Project=CS3-Innovatech`) | Running Multi-AZ `k3s` cluster (`k3s-Server`, `k3s-Agent-1a`, `k3s-Agent-1b`), `Monitoring-Server`, and `GitHub-Self-Hosted-Runner` (private IPs only, no SSH). |
 | **SS-03** | `DEL-03`, `DEL-18` | **AWS Console → RDS → Databases → `main-mysql-db`** (Connectivity & Security + Configuration tabs) | Private RDS MySQL 8.0 (`publicly_accessible: No`, `db.t3.micro`, `20` GB encrypted) in `private_db` subnets. |
 | **SS-04** | `DEL-03`, `DEL-12` | **AWS Console → Route 53 → Hosted Zones → `innovatech.internal`** | Private DNS records (`db`, `monitoring`, `runner`, `k3s`) eliminating hardcoded IPs. |
-| **SS-05** | `DEL-04`, `DEL-07` | **AWS Console → IAM → User Groups** (`ino-all-employees`, `ino-developers`, `ino-platform-admins`, `ino-hr`, `ino-support`) + `cs3-k3s-read-db-password` | Group-based RBAC (no inline user policies) and least-privilege SSM secret read policy. |
-| **SS-06** | `DEL-05` | **Terminal (SSM on Runner or local `--mode local`)**: `python3 Scripts/lifecycle.py --mode aws --dry-run` + `audit.log` JSON output | Idempotent Joiner/Mover/Leaver execution and UTC structured audit trail. |
+| **SS-05** | `DEL-04`, `DEL-07` | **AWS Console → IAM → User Groups** (`ino-all-employees`, `ino-engineering`, `ino-platform-engineering`, `ino-hr`, `ino-support`, `ino-finance`, `ino-security`) + `github-runner-least-privilege` & `cs3-k3s-read-db-password` | Group-based RBAC (no inline user policies) and least-privilege IAM policies. |
+| **SS-06** | `DEL-05` | **Terminal (SSM on Runner `i-052512f39d2e5890d`):** `python3 Scripts/lifecycle.py --mode aws --dry-run` + `Proof 6` allowed/denied checks | Idempotent Joiner/Mover/Leaver execution, UTC JSON audit trail, and least-privilege runner enforcement. |
 | **SS-07** | `DEL-06`, `DEL-15` | **AWS Console → Systems Manager → Fleet Manager / State Manager** (`Innovatech-Automated-MultiNode-OS-Patching`) | Zero-SSH fleet management and scheduled Sunday `03:00 UTC` OS security patching across `PatchGroup=Innovatech-Fleet`. |
 | **SS-08** | `DEL-09`, `DEL-12` | **Browser:** `http://main-alb-1701791123.eu-central-1.elb.amazonaws.com` (HR Portal UI showing green `DB Connected` badge + employee table) & `/health` JSON | Live 3-tier HR Self-Service Portal working end-to-end through `main-alb`. |
 | **SS-09** | `DEL-09`, `DEL-10` | **GitHub Repo → Actions** (`Build & Push HR Portal Images` + `Deploy HR Portal to k3s` green runs) | Automated GHCR image builds (`amd64`) and repeatable SSM-based `k3s` CD pipeline. |
-| **SS-10** | `DEL-10`, `DEL-14` | **SSM Terminal on `k3s-Server`:** `kubectl get pods,svc,hpa,networkpolicy -n hr-portal -o wide` | Multi-AZ pod distribution, NodePorts `30080` & `30081`, HPA (`2-6` pods), and NetworkPolicies active. |
+| **SS-10** | `DEL-10`, `DEL-14` | **SSM Terminal on `k3s-Server` (`i-07e13ad516e13cb34`):** `kubectl get pods,svc,hpa,networkpolicy -n hr-portal -o wide` | Multi-AZ pod distribution, NodePorts `30080` & `30081`, HPA (`2-6` pods), and NetworkPolicies active. |
 | **SS-11** | `DEL-11`, `DEL-16` | **Grafana (`http://localhost:3000` via SSM port-forward to `Monitoring-Server`):** Explore → Loki `{namespace="hr-portal", app="hr-api"} | json` | Live JSON audit logs shipped by Promtail with `action` and `actor_role` labels (no PII in labels). |
-| **SS-12** | `DEL-13`, `DEL-14` | **Terminal / GitHub Actions (`loadtest-k6.yml`):** `k6 run Loadtests/baseline.js` & `stress.js` summary output + `kubectl get hpa -n hr-portal` | Baseline pass (`p(95)=22.07ms`, `0.00%` err) and Stress breaking point (`p(95)=1.47s`, HPA scaled `6/6` @ `137%` CPU). |
+| **SS-12** | `DEL-13`, `DEL-14` | **Terminal / GitHub Actions (`loadtest-k6.yml`):** `k6 run Loadtests/baseline.js` & `stress.js` summary output + `kubectl get hpa -n hr-portal` | Post-auth Baseline pass (`p(95)=36.65ms`, `0.00%` err) and Stress breaking point (`p(95)=1.47s`, HPA scaled `6/6` @ `137%` CPU). |
 | **SS-13** | `DEL-14` | **SSM Terminal on `k3s-Server`:** `kubectl delete pod <hr-api-pod> -n hr-portal` + `curl /health` + `kubectl get pods -n hr-portal` | Design-for-Failure proof: zero downtime during pod termination and `18s` self-healing. |
 | **SS-14** | `DEL-15` | **SSM Terminal on `k3s-Server`:** `kubectl auth can-i ... --as=system:serviceaccount:dev:dev-readonly-user` + `kubectl run nettest-dev ... curl http://hr-api.hr-portal.svc.cluster.local:5000/health` | Exact command + real error (`Failed to connect ... after 8 ms`) proving `NetworkPolicy` blocks lateral movement + RBAC denial. |
 | **SS-15** | `DEL-15` | **AWS Console → EC2 → Security Groups** (`cs3-k3s-nodes-sg` & `main-db-sg` Inbound Rules) | Least-privilege SG chaining (`alb_sg` → `30080`, `monitoring_sg` → `30081` & `9100`, `k3s_nodes_sg` → `3306`). |
 | **SS-16** | `DEL-16` | **Prometheus (`http://localhost:9090` via SSM port-forward):** Status → Targets (`all up`, including `hr-api`) + Alerts (`4` rules) | Live `hr-api` scraping on `:30081` and all 4 platform/API alert rules active. |
 | **SS-17** | `DEL-16`, `DEL-19` | **Grafana (`http://localhost:3000` via SSM port-forward):** Imported `Monitoring/innovatech-cs3-dashboard.json` showing request rate, `p(95)` latency, node CPU, and Loki logs | Unified single-pane observability dashboard during/after load tests. |
 | **SS-18** | `DEL-17` | **AWS Console → Billing & Cost Management → Cost Explorer** (last 30 days grouped by Service) + **AWS Budgets (`cs3-innovatech-monthly-budget`)** | Real 30-day spend (`$57.80`: RDS `$27.81`, EC2 `$24.42`) and `$25/mo` budget alert configuration. |
+
+---
+
+## Step-by-Step Commands & Expected Outcomes (`SS-06` – `SS-17`)
+
+### 1. `SS-06` (+ Optional `DEL-15` Proof 6) — Runner (`i-052512f39d2e5890d`)
+1. Connect from local terminal:
+   ```bash
+   aws ssm start-session --region eu-central-1 --target i-052512f39d2e5890d
+   ```
+2. Run inside the SSM session:
+   ```bash
+   sudo su - ec2-user
+   cd /opt/innovatech-cs3
+   DB_PASSWORD=$(aws ssm get-parameter --region eu-central-1 --name /innovatech/cs3/db_password --with-decryption --query "Parameter.Value" --output text)
+   DB_HOST=db.innovatech.internal DB_USER=admin DB_NAME=labdb DB_PASSWORD="$DB_PASSWORD" python3 Scripts/lifecycle.py --mode aws --dry-run
+   unset DB_PASSWORD
+   ```
+   *(Optional `DEL-15` Proof 6 denied-action screenshot in the same session:)*
+   ```bash
+   aws iam list-roles
+   aws rds describe-db-instances --region eu-central-1
+   aws s3 cp s3://tf-state-hamdan-2026-lab/cs3/terraform.tfstate /tmp/test.tfstate
+   ```
+3. **Expected Outcome:**
+   - JSON line(s) containing `"mode": "aws"`, `"dry_run": true`, `"action": "SYNC_RUN_SUMMARY"`.
+   - The 3 optional denied checks return `AccessDenied` / `403 Forbidden`.
+4. Type `exit` twice to close the session.
+
+### 2. `SS-10`, `SS-13`, `SS-14` — `k3s-Server` (`i-07e13ad516e13cb34`)
+1. Connect from local terminal:
+   ```bash
+   aws ssm start-session --region eu-central-1 --target i-07e13ad516e13cb34
+   sudo -i
+   ```
+2. **Capture `SS-10` (Nodes, Pods, HPA, NetworkPolicies):**
+   ```bash
+   kubectl get nodes -o wide
+   kubectl get pods,svc,hpa,networkpolicy -n hr-portal -o wide
+   ```
+   - **Expected Outcome:** `3` `Ready` nodes (`ip-10-0-10-41`, `ip-10-0-10-171`, `ip-10-0-11-68`), `hr-api` & `hr-frontend` pods `1/1 Running`, `hr-api-hpa` (`2`–`6` pods), and NetworkPolicies (`default-deny-all`, `allow-frontend`, `allow-api`).
+3. **Capture `SS-13` (Pod Self-Healing Test):**
+   ```bash
+   POD=$(kubectl get pods -n hr-portal -l app=hr-api -o jsonpath='{.items[0].metadata.name}')
+   echo "Deleting: $POD"
+   kubectl delete pod "$POD" -n hr-portal --wait=false
+   curl -s http://127.0.0.1:30080/health && echo ""
+   sleep 20
+   kubectl get pods -n hr-portal -o wide
+   ```
+   - **Expected Outcome:** Immediate `{"database":"connected","status":"ok"}` during termination, followed by a replacement `hr-api-...` pod at `1/1 Running` (`0` restarts) within ~20s.
+4. **Capture `SS-14` (RBAC Denial & NetworkPolicy Lateral-Movement Block):**
+   ```bash
+   kubectl auth can-i get pods -n dev --as=system:serviceaccount:dev:dev-readonly-user
+   kubectl auth can-i delete pods -n dev --as=system:serviceaccount:dev:dev-readonly-user
+   kubectl auth can-i get secrets -n hr-portal --as=system:serviceaccount:dev:dev-readonly-user
+   kubectl run nettest-dev -n dev --rm -it --restart=Never --image=curlimages/curl -- curl -m 3 -v http://hr-api.hr-portal.svc.cluster.local:5000/health
+   ```
+   - **Expected Outcome:** First command prints `yes`; next two print `no`; `curl` fails with `curl: (7) Failed to connect to hr-api.hr-portal.svc.cluster.local port 5000 after ... ms: Could not connect to server` (`pod "nettest-dev" deleted`).
+5. Type `exit` twice to close the session.
+
+### 3. `SS-12` — Post-Auth `k6` Load Test (`i-052512f39d2e5890d` or GitHub Actions)
+- **Via GitHub Actions UI:** **Actions** → `Innovatech CS3 - k6 Performance & Load Test` → **Run workflow** (`baseline`).
+- **Or via SSM on Runner (`i-052512f39d2e5890d`):**
+  ```bash
+  aws ssm start-session --region eu-central-1 --target i-052512f39d2e5890d
+  sudo su - ec2-user
+  cd /opt/innovatech-cs3
+  PORTAL_ADMIN_PASSWORD=$(aws ssm get-parameter --region eu-central-1 --name /innovatech/cs3/db_password --with-decryption --query "Parameter.Value" --output text)
+  TARGET_URL="http://main-alb-1701791123.eu-central-1.elb.amazonaws.com" PORTAL_ADMIN_PASSWORD="$PORTAL_ADMIN_PASSWORD" k6 run Loadtests/baseline.js
+  unset PORTAL_ADMIN_PASSWORD
+  ```
+- **Expected Outcome:** `checks: 100.00%` (including `✓ setup login 200` and `✓ unauthenticated returns 401`), `http_req_failed: 0.00%`, and `http_req_duration p(95) < 500ms` (~`22ms`–`40ms`).
+
+### 4. `SS-16` — Prometheus Targets & Alert Rules (`Monitoring-Server`: `i-06c35352cc368053c`)
+1. Run port-forward from local terminal and keep open:
+   ```bash
+   aws ssm start-session --region eu-central-1 --target i-06c35352cc368053c \
+     --document-name AWS-StartPortForwardingSession \
+     --parameters '{"portNumber":["9090"],"localPortNumber":["9090"]}'
+   ```
+2. Open `http://localhost:9090`:
+   - Screenshot **Status → Targets** (`all UP`, including `hr-api` on `:30081` and `k3s-nodes`).
+   - Screenshot **Alerts** (`K3sNodeDown`, `HighNodeCPU`, `HighAPILatencyP95`, `HighAPIErrorRate`).
+3. Press `Ctrl+C` in terminal when finished.
+
+### 5. `SS-11` & `SS-17` — Grafana & Loki (`Monitoring-Server`: `i-06c35352cc368053c`)
+1. Run port-forward from local terminal and keep open:
+   ```bash
+   aws ssm start-session --region eu-central-1 --target i-06c35352cc368053c \
+     --document-name AWS-StartPortForwardingSession \
+     --parameters '{"portNumber":["3000"],"localPortNumber":["3000"]}'
+   ```
+2. Open `http://localhost:3000` (default initial login: `admin` / `admin`):
+   - **For `SS-11`:** Go to **Explore** → select **Loki** → run `{namespace="hr-portal", app="hr-api"} | json` → **Expected Outcome:** JSON audit events with `action` and `actor_role` labels (no PII in indexed labels).
+   - **For `SS-17`:** Go to **Dashboards → New → Import** → upload `Monitoring/innovatech-cs3-dashboard.json` → **Expected Outcome:** 4 populated panels (`HR API Request Rate`, `HR API Latency p95`, `k3s Nodes CPU Utilization`, `HR Portal Audit & Error Logs`).
+3. Press `Ctrl+C` in terminal when finished.
