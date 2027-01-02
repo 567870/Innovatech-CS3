@@ -8,6 +8,20 @@ data "cloudinit_config" "monitoring_setup" {
   base64_encode = true
 
   part {
+    content_type = "text/cloud-config"
+    content = yamlencode({
+      write_files = [
+        {
+          path        = "/var/lib/grafana/dashboards/innovatech-cs3-dashboard.json"
+          encoding    = "b64"
+          permissions = "0644"
+          content     = filebase64("${path.module}/../Monitoring/innovatech-cs3-dashboard.json")
+        }
+      ]
+    })
+  }
+
+  part {
     content_type = "text/x-shellscript"
     content      = file("${path.module}/monitoring_setup.sh")
   }

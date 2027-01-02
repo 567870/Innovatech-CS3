@@ -30,7 +30,7 @@ During the `DEL-14` load tests and `DEL-15` security checks, we relied on live t
 
 ## 3. Grafana Dashboard Configuration
 
-The exportable Grafana dashboard JSON is committed at `Monitoring/innovatech-cs3-dashboard.json` (`uid: innovatech-cs3-overview`), containing 4 core panels:
+The exportable Grafana dashboard JSON is committed at `Monitoring/innovatech-cs3-dashboard.json` (`uid: innovatech-cs3-overview`) and is **auto-provisioned via Terraform cloud-init (`IaC/07-monitoring.tf` + `IaC/monitoring_setup.sh`)** into `/etc/grafana/provisioning/dashboards/dashboards.yaml` and `/var/lib/grafana/dashboards/innovatech-cs3-dashboard.json`, so every full `destroy` + `apply` rebuild loads all 4 panels and Prometheus/Loki queries automatically without manual import:
 1. **HR API Request Rate (req/s)** by HTTP status (`Prometheus`)
 2. **HR API Latency p95 (seconds)** (`Prometheus`)
 3. **k3s Nodes CPU Utilization (%)** (`Prometheus`)

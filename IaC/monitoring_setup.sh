@@ -206,5 +206,21 @@ datasources:
     url: http://localhost:3100
 EOF
 
+mkdir -p /etc/grafana/provisioning/dashboards /var/lib/grafana/dashboards
+cat << 'EOF' > /etc/grafana/provisioning/dashboards/dashboards.yaml
+apiVersion: 1
+providers:
+  - name: InnovatechCS3
+    orgId: 1
+    folder: ""
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards
+EOF
+
+chown -R grafana:grafana /etc/grafana/provisioning /var/lib/grafana/dashboards
+
 systemctl daemon-reload
 systemctl enable --now loki node_exporter prometheus grafana-server
