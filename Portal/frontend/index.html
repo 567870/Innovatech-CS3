@@ -47,46 +47,45 @@
       position: sticky;
       top: 0;
       z-index: 40;
+      min-height: 92px;
       background:
         radial-gradient(580px 220px at 88% -30%, rgba(16, 185, 129, 0.22), transparent 70%),
         radial-gradient(480px 200px at 12% 130%, rgba(56, 189, 248, 0.15), transparent 65%),
-        rgba(10, 17, 32, 0.92);
+        rgba(10, 17, 32, 0.94);
       backdrop-filter: blur(14px);
       color: #fff;
-      padding: 15px clamp(16px, 3vw, 34px);
+      padding: 24px clamp(18px, 3vw, 38px);
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 14px;
+      gap: 16px;
       border-bottom: 1px solid rgba(255, 255, 255, 0.1);
       box-shadow: 0 12px 32px -12px rgba(9, 13, 26, 0.55);
     }
-    .brand { display: flex; align-items: center; gap: 14px; }
+    .brand { display: flex; align-items: center; gap: 15px; }
     .brand-icon {
-      width: 40px; height: 40px; border-radius: 11px;
+      width: 46px; height: 46px; border-radius: 12px;
       background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(15, 23, 42, 0.6));
       border: 1px solid rgba(52, 211, 153, 0.35);
       display: flex; align-items: center; justify-content: center;
       box-shadow: inset 0 1px 0 rgba(255,255,255,0.22);
       flex-shrink: 0;
     }
-    .brand-text { display: flex; flex-direction: column; gap: 2px; }
+    .brand-text { display: flex; flex-direction: column; gap: 3px; }
     .brand-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .brand strong { font-size: 18px; font-weight: 700; letter-spacing: -0.025em; color: #fff; }
-    .env-tag {
-      font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
-      padding: 3px 9px; border-radius: 999px;
-      background: rgba(16, 185, 129, 0.2); color: #a7f3d0;
-      border: 1px solid rgba(52, 211, 153, 0.32);
-    }
-    .brand span.sub { font-size: 12px; color: #94a3b8; }
-    .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .user-chip {
-      font-size: 12px; font-weight: 600; color: #f8fafc;
+    .brand strong { font-size: 21px; font-weight: 700; letter-spacing: -0.025em; color: #fff; }
+    .brand span.sub { font-size: 13px; color: #cbd5e1; }
+    .header-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .account-cluster {
+      display: inline-flex; align-items: center; gap: 8px;
       background: rgba(255, 255, 255, 0.08);
       border: 1px solid rgba(255, 255, 255, 0.16);
-      padding: 6px 12px; border-radius: 999px;
+      padding: 4px 5px 4px 13px;
+      border-radius: 999px;
+    }
+    .user-chip {
+      font-size: 12px; font-weight: 600; color: #f8fafc;
     }
     .badge-btn {
       padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 600;
@@ -103,13 +102,14 @@
     .badge-btn.err { background: rgba(225, 29, 72, 0.28); color: #ffe4e6; border-color: rgba(251, 113, 133, 0.5); }
     .badge-btn.err::before { background: #fb7185; }
     .btn-header-out {
-      background: rgba(255, 255, 255, 0.12); color: #fff;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      padding: 7px 14px; border-radius: 8px; font-size: 12px; font-weight: 600;
+      height: 30px;
+      background: rgba(255, 255, 255, 0.14); color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      padding: 0 12px; border-radius: 999px; font-size: 12px; font-weight: 600; box-shadow: none;
     }
-    .btn-header-out:hover { background: rgba(255, 255, 255, 0.22); }
+    .btn-header-out:hover { background: rgba(255, 255, 255, 0.24); box-shadow: none; }
 
-    main { width: 100%; max-width: 1320px; margin: 26px auto; padding: 0 clamp(12px, 2.5vw, 24px) 54px; }
+    main { width: 100%; max-width: 1460px; margin: 24px auto; padding: 0 clamp(12px, 2.5vw, 24px) 54px; }
     .login-wrap { max-width: 430px; margin: 48px auto; }
     .login-card { padding: 30px 30px 24px; border-top: 4px solid var(--primary); }
     .login-head { text-align: center; margin-bottom: 20px; }
@@ -146,11 +146,35 @@
     .card-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
     h2 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.015em; color: var(--text); }
     .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-    .onboard-grid {
+    .workspace-split {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
-      gap: 14px;
-      align-items: end;
+      grid-template-columns: 370px minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+    .onboard-sidebar { position: sticky; top: 112px; }
+    .main-column { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+    .main-column > .card { margin-bottom: 0; }
+    .email-domain-group {
+      display: flex; align-items: stretch;
+      border: 1px solid #cbd5e1; border-radius: 9px; overflow: hidden; background: #fff;
+    }
+    .email-domain-group:focus-within {
+      border-color: var(--primary); box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.16);
+    }
+    .email-domain-group input {
+      border: none; border-radius: 0; box-shadow: none !important;
+      flex: 1; min-width: 0; background: transparent;
+    }
+    .email-domain-suffix {
+      display: inline-flex; align-items: center; padding: 0 11px;
+      background: #f1f5f9; color: #475569; font-size: 12px; font-weight: 600;
+      border-left: 1px solid #e2e8f0; white-space: nowrap; user-select: none;
+    }
+    .name-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 1080px) {
+      .workspace-split { grid-template-columns: 1fr; }
+      .onboard-sidebar { position: static; }
     }
     .stack { display: flex; flex-direction: column; gap: 12px; }
     .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -289,7 +313,7 @@
   <header>
     <div class="brand">
       <div class="brand-icon" aria-hidden="true">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#e0e7ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#a7f3d0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/>
           <path d="M9 12l2 2 4-4"/>
         </svg>
@@ -297,15 +321,16 @@
       <div class="brand-text">
         <div class="brand-title-row">
           <strong>Innovatech HR Portal</strong>
-          <span class="env-tag">Zero-Trust HRIS • eu-central-1</span>
         </div>
-        <span class="sub">Automated Employee Lifecycle &amp; Digital Workspace Platform</span>
+        <span class="sub">People Operations &amp; Employee Directory</span>
       </div>
     </div>
     <div class="header-right">
-      <span id="userChip" class="user-chip hidden"></span>
       <button id="healthBadge" class="badge-btn hidden" type="button" onclick="openSystemStatus()">Checking status...</button>
-      <button id="logoutBtn" class="btn-header-out hidden" type="button" onclick="logout()">Sign Out</button>
+      <div id="accountCluster" class="account-cluster hidden">
+        <span id="userChip" class="user-chip"></span>
+        <button id="logoutBtn" class="btn-header-out" type="button" onclick="logout()">Sign Out</button>
+      </div>
     </div>
   </header>
 
@@ -321,7 +346,7 @@
             </svg>
           </div>
           <h2>Sign In to Innovatech HR</h2>
-          <p style="font-size:12px;color:#64748b;margin:4px 0 0;">Access People Directory, Self-Service Profile &amp; Cloud Workspaces</p>
+          <p style="font-size:12px;color:#64748b;margin:4px 0 0;">Sign in with your Innovatech corporate account</p>
         </div>
         <form class="stack" onsubmit="handleLogin(event)">
           <div class="field">
@@ -335,7 +360,7 @@
           <button type="submit" style="margin-top:4px;padding:11px;">Sign In</button>
         </form>
         <div id="loginError"></div>
-        <div class="login-foot">Protected by HMAC-SHA256 Bearer Authentication &amp; Role-Based Access Control</div>
+        <div class="login-foot">Innovatech Solutions Internal Portal &bull; Authorized Personnel Only</div>
       </div>
     </div>
 
@@ -354,27 +379,32 @@
       </div>
 
       <!-- Directory Tab -->
-      <div id="directorySection">
-        <div class="card">
+      <div id="directorySection" class="workspace-split">
+        <div class="card onboard-sidebar">
           <div class="card-header">
             <h2>Onboard New Employee</h2>
           </div>
-          <form class="onboard-grid" onsubmit="onboardEmployee(event)" autocomplete="off">
-            <div class="field">
-              <label for="empFirstName">First Name</label>
-              <input id="empFirstName" placeholder="Daan" autocomplete="off" oninput="updateAutoEmail()" required />
+          <form class="stack" onsubmit="onboardEmployee(event)" autocomplete="off">
+            <div class="name-row">
+              <div class="field">
+                <label for="empFirstName">First Name</label>
+                <input id="empFirstName" name="given-name" placeholder="Daan" autocomplete="off" oninput="updateAutoEmail()" required />
+              </div>
+              <div class="field">
+                <label for="empSurname">Surname</label>
+                <input id="empSurname" name="family-name" placeholder="Bakker" autocomplete="off" oninput="updateAutoEmail()" required />
+              </div>
             </div>
             <div class="field">
-              <label for="empSurname">Surname</label>
-              <input id="empSurname" placeholder="Bakker" autocomplete="off" oninput="updateAutoEmail()" required />
-            </div>
-            <div class="field">
-              <label for="empEmail">Work Email</label>
-              <input id="empEmail" type="email" placeholder="daan.bakker@innovatech.nl" autocomplete="off" oninput="emailManuallyEdited = true" required />
+              <label for="empEmailLocal">Work Email</label>
+              <div class="email-domain-group">
+                <input id="empEmailLocal" name="work_username" type="text" placeholder="daan.bakker" autocomplete="off" spellcheck="false" oninput="emailManuallyEdited = true; sanitizeWorkLocalInput(this)" required />
+                <span class="email-domain-suffix">@innovatech.nl</span>
+              </div>
             </div>
             <div class="field">
               <label for="empPrivateEmail">Private Email</label>
-              <input id="empPrivateEmail" type="email" placeholder="name@example.com" autocomplete="off" />
+              <input id="empPrivateEmail" name="private_email" type="email" placeholder="name@example.com" autocomplete="email" />
             </div>
             <div class="field">
               <label for="empRole">Role</label>
@@ -393,67 +423,67 @@
             </div>
             <div class="field">
               <label for="empInitPassword">Portal Password</label>
-              <input id="empInitPassword" type="password" placeholder="Auto-generated if blank" autocomplete="new-password" minlength="8" />
+              <input id="empInitPassword" name="new_portal_pw" type="password" placeholder="Auto-generated if blank" autocomplete="new-password" minlength="8" />
             </div>
-            <div class="field">
-              <button type="submit" style="width:100%;">Add Employee</button>
-            </div>
+            <button type="submit" style="width:100%;margin-top:4px;">Add Employee</button>
           </form>
           <div id="feedback"></div>
           <div id="credBanner" class="cred-box hidden"></div>
         </div>
 
-        <div class="card sync-card">
-          <div class="sync-bar">
-            <div>
-              <h2>Identity &amp; Access Sync</h2>
-              <span class="sync-sub">Dry Run previews AWS IAM, EC2 Workspaces &amp; SES Welcome Emails. Run Live applies changes &amp; sends emails.</span>
+        <div class="main-column">
+          <div class="card sync-card">
+            <div class="sync-bar">
+              <div>
+                <h2>Identity &amp; Access Sync</h2>
+                <span class="sync-sub">Dry Run previews AWS IAM, EC2 Workspaces &amp; SES Welcome Emails. Run Live applies changes &amp; sends emails.</span>
+              </div>
+              <div class="row">
+                <button class="btn-dryrun" type="button" onclick="runLifecycle(true)">Dry Run</button>
+                <button class="btn-live-sm" type="button" onclick="openLiveConfirm()">Run Live</button>
+              </div>
             </div>
-            <div class="row">
-              <button class="btn-dryrun" type="button" onclick="runLifecycle(true)">Dry Run</button>
-              <button class="btn-live-sm" type="button" onclick="openLiveConfirm()">Run Live</button>
-            </div>
-          </div>
-          <div id="syncResults" class="sync-results hidden"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <h2>Active Employee Directory</h2>
-            <div class="row">
-              <input id="searchBox" type="search" placeholder="Search name or email..." oninput="renderTables()" />
-              <select id="filterRole" onchange="renderTables()">
-                <option value="">All Roles</option>
-                <option value="software-engineer">Software Engineer</option>
-                <option value="platform-engineer">Platform &amp; Cloud Engineer</option>
-                <option value="hr-specialist">HR &amp; People Operations</option>
-                <option value="customer-support">Customer Support Specialist</option>
-                <option value="finance-ops">Finance &amp; Payroll Specialist</option>
-                <option value="security-analyst">Security &amp; Compliance Analyst</option>
-              </select>
-              <select id="filterStatus" onchange="renderTables()">
-                <option value="">All Active Statuses</option>
-                <option value="nieuw">Onboarding</option>
-                <option value="actief">Active</option>
-                <option value="vertrekt">Offboarding</option>
-              </select>
-            </div>
+            <div id="syncResults" class="sync-results hidden"></div>
           </div>
 
-          <table>
-            <thead>
-              <tr>
-                <th class="col-id">ID</th>
-                <th class="col-emp">Employee</th>
-                <th class="col-dept">Department</th>
-                <th class="col-role">Role</th>
-                <th class="col-status">Status</th>
-                <th class="col-ws">Workspace</th>
-                <th class="col-opts">Options</th>
-              </tr>
-            </thead>
-            <tbody id="empTableBody"></tbody>
-          </table>
+          <div class="card">
+            <div class="card-header">
+              <h2>Active Employee Directory</h2>
+              <div class="row">
+                <input id="searchBox" type="search" placeholder="Search name or email..." oninput="renderTables()" />
+                <select id="filterRole" onchange="renderTables()">
+                  <option value="">All Roles</option>
+                  <option value="software-engineer">Software Engineer</option>
+                  <option value="platform-engineer">Platform &amp; Cloud Engineer</option>
+                  <option value="hr-specialist">HR &amp; People Operations</option>
+                  <option value="customer-support">Customer Support Specialist</option>
+                  <option value="finance-ops">Finance &amp; Payroll Specialist</option>
+                  <option value="security-analyst">Security &amp; Compliance Analyst</option>
+                </select>
+                <select id="filterStatus" onchange="renderTables()">
+                  <option value="">All Active Statuses</option>
+                  <option value="nieuw">Onboarding</option>
+                  <option value="actief">Active</option>
+                  <option value="vertrekt">Offboarding</option>
+                </select>
+              </div>
+            </div>
+
+            <table>
+              <thead>
+                <tr>
+                  <th class="col-id">ID</th>
+                  <th class="col-emp">Employee</th>
+                  <th class="col-dept">Department</th>
+                  <th class="col-role">Role</th>
+                  <th class="col-status">Status</th>
+                  <th class="col-ws">Workspace</th>
+                  <th class="col-opts">Options</th>
+                </tr>
+              </thead>
+              <tbody id="empTableBody"></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -550,8 +580,11 @@
             <input id="editName" required />
           </div>
           <div class="field">
-            <label for="editEmail">Work Email</label>
-            <input id="editEmail" type="email" required />
+            <label for="editEmailLocal">Work Email</label>
+            <div class="email-domain-group">
+              <input id="editEmailLocal" name="edit_work_username" type="text" autocomplete="off" spellcheck="false" oninput="sanitizeWorkLocalInput(this)" required />
+              <span class="email-domain-suffix">@innovatech.nl</span>
+            </div>
           </div>
           <div class="field">
             <label for="editPrivateEmail">Private Email</label>
@@ -632,9 +665,40 @@
           </div>
           <div class="row" style="justify-content:flex-end;">
             <button type="button" class="secondary" onclick="closeRehireModal()">Cancel</button>
-            <button type="submit">Confirm Rehire</button>
+            <button type="submit">Review Rehire</button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- Offboarding Confirmation Modal -->
+    <div id="offboardModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeOffboardModal()">
+      <div class="modal">
+        <h2 style="margin-bottom:8px;color:var(--danger);">Confirm Offboarding</h2>
+        <p id="offboardTargetText" style="font-size:13px;color:#475569;margin:0 0 14px;line-height:1.5;"></p>
+        <div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:9px;padding:10px 12px;font-size:12px;color:#9f1239;margin-bottom:16px;">
+          Portal sign-in will be blocked immediately, and IAM &amp; Workspace revocation will execute on the next Run Live sync.
+        </div>
+        <input type="hidden" id="offboardEmpId" />
+        <div class="row" style="justify-content:flex-end;">
+          <button type="button" class="secondary" onclick="closeOffboardModal()">Cancel</button>
+          <button type="button" class="danger" onclick="confirmOffboard()">Confirm Offboard</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rehire Confirmation Modal -->
+    <div id="rehireConfirmModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeRehireConfirmModal()">
+      <div class="modal">
+        <h2 style="margin-bottom:8px;color:var(--primary);">Confirm Rehire</h2>
+        <p id="rehireConfirmText" style="font-size:13px;color:#475569;margin:0 0 14px;line-height:1.5;"></p>
+        <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:9px;padding:10px 12px;font-size:12px;color:#065f46;margin-bottom:16px;">
+          The employee will return to the Active Employee Directory as Onboarding until Run Live restores IAM, Workspace, and Welcome Email.
+        </div>
+        <div class="row" style="justify-content:flex-end;">
+          <button type="button" class="secondary" onclick="closeRehireConfirmModal()">Back</button>
+          <button type="button" onclick="confirmRehireSubmit()">Confirm Rehire</button>
+        </div>
       </div>
     </div>
 
@@ -697,12 +761,20 @@
       return val.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
     }
 
+    function sanitizeWorkLocalInput(el) {
+      if (!el) return;
+      if (el.value.includes("@")) {
+        el.value = el.value.split("@")[0];
+      }
+      el.value = el.value.replace(/\s+/g, "").toLowerCase();
+    }
+
     function updateAutoEmail() {
       if (emailManuallyEdited) return;
       const first = slugifyPart(document.getElementById("empFirstName").value);
       const last = slugifyPart(document.getElementById("empSurname").value);
-      const emailEl = document.getElementById("empEmail");
-      emailEl.value = first && last ? `${first}.${last}@innovatech.nl` : (first ? `${first}@innovatech.nl` : "");
+      const localEl = document.getElementById("empEmailLocal");
+      localEl.value = first && last ? `${first}.${last}` : first;
     }
 
     function syncDepartmentFromRole() {
@@ -794,8 +866,7 @@
       const loggedIn = Boolean(session);
       const isAdmin = Boolean(session && session.role === "hr-admin");
       document.getElementById("loginView").classList.toggle("hidden", loggedIn);
-      document.getElementById("logoutBtn").classList.toggle("hidden", !loggedIn);
-      document.getElementById("userChip").classList.toggle("hidden", !loggedIn);
+      document.getElementById("accountCluster").classList.toggle("hidden", !loggedIn);
       document.getElementById("healthBadge").classList.toggle("hidden", !isAdmin);
       document.getElementById("adminView").classList.add("hidden");
       document.getElementById("employeeView").classList.add("hidden");
@@ -972,7 +1043,7 @@
                     <div id="menu-${emp.id}" class="opts-menu hidden">
                       <button type="button" onclick="openEditModal(${emp.id})">Edit Details</button>
                       <button type="button" onclick="openResetPwModal(${emp.id}, '${escapeHtml(emp.email)}')">Reset Password</button>
-                      <button type="button" class="danger-item" onclick="offboard(${emp.id}, '${escapeHtml(emp.email)}')">Offboard</button>
+                      <button type="button" class="danger-item" onclick="openOffboardModal(${emp.id}, '${escapeHtml(emp.name)}', '${escapeHtml(emp.email)}')">Offboard</button>
                     </div>
                   </div>
                 </td>
@@ -1025,10 +1096,13 @@
 
     async function onboardEmployee(event) {
       event.preventDefault();
+      const localInput = document.getElementById("empEmailLocal");
+      sanitizeWorkLocalInput(localInput);
+      const workEmail = localInput.value ? `${localInput.value}@innovatech.nl` : "";
       const payload = {
         first_name: document.getElementById("empFirstName").value.trim(),
         surname: document.getElementById("empSurname").value.trim(),
-        email: document.getElementById("empEmail").value.trim(),
+        email: workEmail,
         private_email: document.getElementById("empPrivateEmail").value.trim(),
         department: document.getElementById("empDept").value.trim(),
         role: document.getElementById("empRole").value,
@@ -1054,7 +1128,8 @@
       if (!emp) return;
       document.getElementById("editEmpId").value = emp.id;
       document.getElementById("editName").value = emp.name;
-      document.getElementById("editEmail").value = emp.email;
+      const localPart = String(emp.email || "").split("@")[0];
+      document.getElementById("editEmailLocal").value = localPart;
       document.getElementById("editPrivateEmail").value = emp.private_email || "";
       document.getElementById("editRole").value = emp.role;
       syncEditDepartment();
@@ -1071,9 +1146,11 @@
     async function saveEditEmployee(event) {
       event.preventDefault();
       const id = document.getElementById("editEmpId").value;
+      const editLocalEl = document.getElementById("editEmailLocal");
+      sanitizeWorkLocalInput(editLocalEl);
       const payload = {
         name: document.getElementById("editName").value.trim(),
-        email: document.getElementById("editEmail").value.trim(),
+        email: editLocalEl.value ? `${editLocalEl.value}@innovatech.nl` : "",
         private_email: document.getElementById("editPrivateEmail").value.trim(),
         role: document.getElementById("editRole").value,
         department: document.getElementById("editDept").value.trim(),
@@ -1085,7 +1162,7 @@
       });
       const data = await res.json();
       if (!res.ok) {
-        alert(data.error || "Update failed");
+        setMessage(data.error || "Update failed", true);
         return;
       }
       closeEditModal();
@@ -1136,15 +1213,31 @@
       if (res.ok) event.target.reset();
     }
 
-    async function offboard(id, email) {
-      if (!confirm(`Confirm offboarding for ${email}? Access will be scheduled for revocation.`)) return;
+    let pendingRehire = null;
+
+    function openOffboardModal(id, name, email) {
+      openMenuId = null;
+      document.querySelectorAll(".opts-menu").forEach((m) => m.classList.add("hidden"));
+      document.getElementById("offboardEmpId").value = id;
+      document.getElementById("offboardTargetText").textContent =
+        `Are you sure you want to offboard ${name} (${email})?`;
+      document.getElementById("offboardModal").classList.remove("hidden");
+    }
+
+    function closeOffboardModal() {
+      document.getElementById("offboardModal").classList.add("hidden");
+    }
+
+    async function confirmOffboard() {
+      const id = document.getElementById("offboardEmpId").value;
+      closeOffboardModal();
       const res = await fetch(`/api/employees/${id}/offboard`, {
         method: "POST",
         headers: authHeaders(),
       });
       const data = await res.json();
       if (!res.ok) return setMessage(data.error || "Offboard failed", true);
-      setMessage(`Offboarding initiated for ${data.email}`);
+      setMessage(`Offboarding initiated for ${data.email} — run Dry Run / Run Live to complete archiving.`);
       loadEmployees();
     }
 
@@ -1164,23 +1257,42 @@
       document.getElementById("rehireModal").classList.add("hidden");
     }
 
-    async function submitRehire(event) {
+    function submitRehire(event) {
       event.preventDefault();
       const id = document.getElementById("rehireEmpId").value;
-      const payload = {
-        role: document.getElementById("rehireRole").value,
-        department: document.getElementById("rehireDept").value.trim(),
-        private_email: document.getElementById("rehirePrivateEmail").value.trim(),
-        password: document.getElementById("rehirePassword").value.trim(),
-      };
+      const emp = cachedEmployees.find((e) => String(e.id) === String(id));
+      const role = document.getElementById("rehireRole").value;
+      const department = document.getElementById("rehireDept").value.trim();
+      const privateEmail = document.getElementById("rehirePrivateEmail").value.trim();
+      const password = document.getElementById("rehirePassword").value.trim();
+      pendingRehire = { id, payload: { role, department, private_email: privateEmail, password } };
+      const roleLabel = ROLE_META[role]?.label || role;
+      document.getElementById("rehireConfirmText").textContent =
+        `Confirm rehiring ${emp ? emp.name : "employee"} (${emp ? emp.email : ""}) as ${roleLabel} (${department})${privateEmail ? ` with Welcome Email to ${privateEmail}` : ""}?`;
+      document.getElementById("rehireModal").classList.add("hidden");
+      document.getElementById("rehireConfirmModal").classList.remove("hidden");
+    }
+
+    function closeRehireConfirmModal() {
+      document.getElementById("rehireConfirmModal").classList.add("hidden");
+      document.getElementById("rehireModal").classList.remove("hidden");
+    }
+
+    async function confirmRehireSubmit() {
+      if (!pendingRehire) return;
+      const { id, payload } = pendingRehire;
+      document.getElementById("rehireConfirmModal").classList.add("hidden");
       const res = await fetch(`/api/employees/${id}/rehire`, {
         method: "POST",
         headers: authHeaders(),
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (!res.ok) { alert(data.error || "Rehire failed"); return; }
-      closeRehireModal();
+      if (!res.ok) {
+        setMessage(data.error || "Rehire failed", true);
+        return;
+      }
+      pendingRehire = null;
       switchTab("directory");
       setMessage(`Rehired ${data.name} (${data.email}) — run Dry Run / Run Live to restore IAM, Workspace & Welcome Email.`);
       if (data.temporary_password) showCredentialBanner(data.email, data.temporary_password);
